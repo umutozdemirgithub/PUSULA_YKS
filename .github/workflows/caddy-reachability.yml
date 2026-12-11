@@ -1,0 +1,38 @@
+name: Pusula S002-T09 Caddy residual risk evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: ['phase/S002-T08-locks']
+    paths:
+      - '.github/workflows/caddy-reachability.yml'
+      - 'backend/qa/caddy_risk/**'
+permissions:
+  contents: read
+jobs:
+  caddy-reachability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      OUT: ${{ github.workspace }}/caddy-risk-evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 backend/qa/native_audit/evidence.py "$OUT" verify
+      - name: Rebuild accepted RC19 builder without altering production image
+        run: docker build --platform linux/amd64 --pull --target caddy-builder -f backend/Dockerfile.caddy -t pusula-caddy-risk:rc19 backend
+      - name: Collect source and binary reachability evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --platform linux/amd64 --entrypoint /bin/sh             -v "$GITHUB_WORKSPACE/backend/qa/caddy_risk:/audit:ro"             -v "$OUT:/evidence" pusula-caddy-risk:rc19 /audit/collect.sh
+          python3 backend/qa/caddy_risk/review.py "$OUT"
+      - name: Hash evidence
+        if: always()
+        run: python3 backend/qa/native_audit/evidence.py "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: caddy-residual-risk
+          path: ${{ env.OUT }}
+          if-no-files-found: error
