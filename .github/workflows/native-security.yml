@@ -10,6 +10,7 @@ on:
       - 'backend/tests/test_runtime_inventory.py'
       - 'backend/Dockerfile'
       - 'backend/compose.tls.yaml'
+      - 'backend/Dockerfile.caddy'
       - 'backend/locks/**'
       - 'mobile/android/**'
       - 'mobile/pubspec.lock'
@@ -56,9 +57,14 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$PROFILE" == caddy ]]; then
-            image=$(awk '$1=="image:" && $2 ~ /^caddy:/ {print $2}' backend/compose.tls.yaml)
-            [[ "$image" =~ @sha256:[a-f0-9]{64}$ ]]
-            docker pull --platform linux/amd64 "$image"
+            export PUSULA_DOMAIN=qa.example.test
+            export DOCKER_DEFAULT_PLATFORM=linux/amd64
+            docker compose -f backend/compose.tls.yaml config --format json > "$OUT/compose-config.json"
+            image=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["services"]["proxy"]["image"])' "$OUT/compose-config.json")
+            test -n "$image"
+            docker compose -f backend/compose.tls.yaml build --pull proxy
+            docker run --rm --platform linux/amd64 --entrypoint apk "$image" info -v > "$OUT/caddy-apk-inventory.txt"
+            docker run --rm --platform linux/amd64 --entrypoint sha256sum "$image" /usr/bin/caddy > "$OUT/caddy-binary.sha256"
           else
             image="pusula-native-audit:${PROFILE}"
             push=0
