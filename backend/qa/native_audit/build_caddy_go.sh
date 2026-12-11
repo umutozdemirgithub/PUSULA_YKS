@@ -42,8 +42,21 @@ upstream="$(go env GOMODCACHE)/github.com/caddyserver/caddy/v2@v2.11.9/cmd/caddy
 test -s "$upstream"
 cp "$upstream" main.go
 stage=module-graph-resolution
+# Apply only the reviewed version pins. x/tools and x/mod are graph-only requirements of x/text.
+while read -r module previous target; do
+    go mod edit -require="$module@$target"
+done < /tmp/caddy_go_upgrade.tsv
+go mod edit -require=golang.org/x/tools@v0.52.0 -require=golang.org/x/mod@v0.42.0
 go mod tidy
+stage=module-pin-verification
+while read -r module previous target; do
+    test "$(go list -m -f '{{.Version}}' "$module")" = "$target" || { echo "Resolved pin mismatch: $module@$target" >&2; exit 1; }
+done < /tmp/caddy_go_upgrade.tsv
+test "$(go list -m -f '{{.Version}}' golang.org/x/tools)" = v0.52.0
+test "$(go list -m -f '{{.Version}}' golang.org/x/mod)" = v0.42.0
 go mod verify
+go list -m all > /out/evidence/wrapper-module-graph.txt
+cp /tmp/caddy_go_upgrade.tsv /out/evidence/upgrade-policy.txt
 # No implicit module changes during compilation.
 cp go.mod /out/evidence/wrapper-go-mod.txt
 cp go.sum /out/evidence/wrapper-go-sum.txt
@@ -74,8 +87,9 @@ for kind in original rebuilt; do
     LC_ALL=C sort "/out/evidence/$kind-modules.txt" > "/tmp/$kind-modules.sorted"
     test -s "/tmp/$kind-modules.sorted"
 done
-stage=dependency-equality
-cmp /out/evidence/original-dependencies.txt /out/evidence/rebuilt-dependencies.txt || { echo 'Third-party dependency drift (version or checksum)' >&2; diff -u /out/evidence/original-dependencies.txt /out/evidence/rebuilt-dependencies.txt >&2 || :; exit 1; }
+stage=dependency-upgrade-policy
+awk -f /tmp/verify_caddy_go_upgrade.awk /tmp/caddy_go_upgrade.tsv /out/evidence/original-dependencies.txt /out/evidence/rebuilt-dependencies.txt /out/evidence/wrapper-go-sum.txt > /out/evidence/upgrade-verification.txt || { diff -u /out/evidence/original-dependencies.txt /out/evidence/rebuilt-dependencies.txt >&2 || :; exit 1; }
+cat /out/evidence/upgrade-verification.txt
 stage=module-registry-equality
 cmp /tmp/original-modules.sorted /tmp/rebuilt-modules.sorted || { echo 'Caddy module registry drift' >&2; diff -u /tmp/original-modules.sorted /tmp/rebuilt-modules.sorted >&2 || :; exit 1; }
 stage=binary-hash

@@ -28,7 +28,7 @@ services:
       private:
         ipv4_address: 172.29.83.3
   proxy:
-    image: pusula-caddy:2.11.9-alpine-go1.27.5-hf01
+    image: pusula-caddy:2.11.9-alpine-go1.27.5-hf04
     build:
       context: .
       dockerfile: Dockerfile.caddy

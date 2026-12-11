@@ -16,6 +16,8 @@ RUN set -eu; \
 # S002-T09 Go HF01: verified toolchain, upstream Caddy version unchanged.
 FROM caddy-os AS caddy-builder
 COPY qa/native_audit/build_caddy_go.sh /tmp/build_caddy_go.sh
+COPY qa/native_audit/caddy_go_upgrade.tsv /tmp/caddy_go_upgrade.tsv
+COPY qa/native_audit/verify_caddy_go_upgrade.awk /tmp/verify_caddy_go_upgrade.awk
 RUN sh /tmp/build_caddy_go.sh
 
 FROM caddy-os AS caddy-runtime

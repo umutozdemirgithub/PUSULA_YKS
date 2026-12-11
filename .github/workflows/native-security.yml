@@ -65,11 +65,13 @@ jobs:
             docker compose -f backend/compose.tls.yaml build --pull proxy
             docker run --rm --platform linux/amd64 --entrypoint apk "$image" list --manifest > "$OUT/caddy-apk-inventory.txt"
             docker run --rm --platform linux/amd64 --entrypoint sha256sum "$image" /usr/bin/caddy > "$OUT/caddy-binary.sha256"
-            for name in go-version.txt go-archive.sha256 original-buildinfo.txt rebuilt-buildinfo.txt original-dependencies.txt rebuilt-dependencies.txt original-modules.txt rebuilt-modules.txt rebuilt-version.txt original-capability.txt original-binary.sha256 rebuilt-binary.sha256 wrapper-go-mod.txt wrapper-go-sum.txt; do
+            for name in go-version.txt go-archive.sha256 original-buildinfo.txt rebuilt-buildinfo.txt original-dependencies.txt rebuilt-dependencies.txt original-modules.txt rebuilt-modules.txt rebuilt-version.txt original-capability.txt original-binary.sha256 rebuilt-binary.sha256 wrapper-go-mod.txt wrapper-go-sum.txt wrapper-module-graph.txt upgrade-policy.txt upgrade-verification.txt; do
               docker run --rm --platform linux/amd64 --entrypoint cat "$image" "/usr/share/pusula/caddy-build/$name" > "$OUT/caddy-$name"
             done
             test "$(awk '{print $1}' "$OUT/caddy-binary.sha256")" = "$(cat "$OUT/caddy-rebuilt-binary.sha256")"
-            cmp "$OUT/caddy-original-dependencies.txt" "$OUT/caddy-rebuilt-dependencies.txt"
+            cmp backend/qa/native_audit/caddy_go_upgrade.tsv "$OUT/caddy-upgrade-policy.txt"
+            awk -f backend/qa/native_audit/verify_caddy_go_upgrade.awk "$OUT/caddy-upgrade-policy.txt" "$OUT/caddy-original-dependencies.txt" "$OUT/caddy-rebuilt-dependencies.txt" "$OUT/caddy-wrapper-go-sum.txt" > "$OUT/caddy-host-upgrade-verification.txt"
+            cmp "$OUT/caddy-upgrade-verification.txt" "$OUT/caddy-host-upgrade-verification.txt"
             docker run --rm --platform linux/amd64 --entrypoint getcap "$image" /usr/bin/caddy > "$OUT/caddy-final-capability.txt"
             test "$(awk '{print $2}' "$OUT/caddy-final-capability.txt")" = "$(cat "$OUT/caddy-original-capability.txt")"
           else
