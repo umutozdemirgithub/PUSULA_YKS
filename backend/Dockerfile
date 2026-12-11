@@ -31,8 +31,13 @@ WORKDIR /app
 COPY requirements*.txt ./
 COPY locks ./locks
 COPY qa/dependency_lock.py ./qa/dependency_lock.py
+COPY qa/runtime_inventory.py ./qa/runtime_inventory.py
 ARG PUSULA_ENABLE_PUSH=0
-RUN if [ "$PUSULA_ENABLE_PUSH" = "1" ]; then python qa/dependency_lock.py install runtime-push; elif [ "$PUSULA_ENABLE_PUSH" = "0" ]; then python qa/dependency_lock.py install runtime; else exit 1; fi
+# Installer is a build-time tool only. Keep the complete locked install gate before removal.
+RUN set -e; if [ "$PUSULA_ENABLE_PUSH" = "1" ]; then profile=runtime-push; elif [ "$PUSULA_ENABLE_PUSH" = "0" ]; then profile=runtime; else exit 1; fi \
+    && python qa/dependency_lock.py install "$profile" \
+    && python -m pip --isolated --disable-pip-version-check uninstall --yes pip \
+    && python qa/runtime_inventory.py "$profile"
 COPY server ./server
 COPY static ./static
 COPY manage.py ./manage.py

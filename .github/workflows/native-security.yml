@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/native-security.yml'
       - 'backend/qa/native_audit/**'
+      - 'backend/qa/runtime_inventory.py'
+      - 'backend/tests/test_runtime_inventory.py'
       - 'backend/Dockerfile'
       - 'backend/compose.tls.yaml'
       - 'backend/locks/**'
@@ -67,6 +69,9 @@ jobs:
           docker image inspect "$image" > "$OUT/image-inspect.json"
           docker run --rm --platform linux/amd64 --entrypoint cat "$image" /etc/os-release > "$OUT/os-release.txt"
           docker version > "$OUT/docker-version.txt"
+          if [[ "$PROFILE" != caddy ]]; then
+            docker run --rm --platform linux/amd64 --entrypoint python "$image" /app/qa/runtime_inventory.py "$PROFILE" > "$OUT/runtime-installed.json"
+          fi
           trivy --version > "$OUT/trivy-version.txt"
       - name: Scan actual image (all severities, including unfixed)
         shell: bash
