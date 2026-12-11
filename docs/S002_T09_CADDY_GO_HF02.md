@@ -1,0 +1,5 @@
+# S002-T09 Caddy Go HF02 (candidate)
+
+RC15 commit 71bf707d28b1e80450727738764ecfd18ec2ce72: both Caddy build jobs failed after downloads with exit 1 and no precise failing gate. The upstream Caddy v2.11.9 Version() implementation searches debug.BuildInfo.Deps, not Main; direct go install as main module is inconsistent with that version mechanism. Build the authenticated upstream cmd/caddy/main.go in a dedicated main module, using the exact v2.11.9 dependency, Go 1.27.5 archive pins, public checksum DB, go mod verify, and read-only compilation. Record wrapper mod/sum and explicitly diagnose each build/validation stage. Preserve exact third-party dependency and registered module equality, reject replacements, and check binary digest/capability. The graph may differ: no acceptance if it does. Local shell simulations do not prove actual Go 1.27.5 build success. The exact failing command in RC15 is not established; actual Compose and Trivy gates remain open. No production acceptance.
+
+Upstream source: https://github.com/caddyserver/caddy/blob/v2.11.9/caddy.go ; https://github.com/caddyserver/caddy/blob/v2.11.9/cmd/caddy/main.go
