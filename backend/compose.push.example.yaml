@@ -1,0 +1,21 @@
+# Optional overlay for configured providers. Copy and edit; do not commit keys.
+services:
+  app:
+    build:
+      context: .
+      args:
+        PUSULA_ENABLE_PUSH: '1'
+    environment:
+      PUSULA_VAPID_PUBLIC: '${PUSULA_VAPID_PUBLIC:-}'
+      PUSULA_VAPID_SUBJECT: '${PUSULA_VAPID_SUBJECT:-}'
+      PUSULA_VAPID_PRIVATE_FILE: /run/secrets/pusula_vapid
+      PUSULA_FCM_PROJECT: '${PUSULA_FCM_PROJECT:-}'
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/pusula_fcm
+    secrets:
+      - pusula_vapid
+      - pusula_fcm
+secrets:
+  pusula_vapid:
+    file: '${PUSULA_VAPID_KEY_PATH:?Set VAPID private key file path}'
+  pusula_fcm:
+    file: '${PUSULA_FCM_KEY_PATH:?Set FCM service account file path}'

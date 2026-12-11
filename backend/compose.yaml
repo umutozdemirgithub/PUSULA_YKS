@@ -1,0 +1,15 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      PUSULA_ENV: "production"
+      PUSULA_COOKIE_SECURE: "1"
+      FORWARDED_ALLOW_IPS: "${PUSULA_TRUSTED_PROXY_IP:-127.0.0.1}"
+      PUSULA_DB_PATH: "/app/data/pusula.sqlite3"
+    volumes:
+      - pusula_data:/app/data
+    ports:
+      - "127.0.0.1:8000:8000"
+volumes:
+  pusula_data:

@@ -1,0 +1,4 @@
+storeFile=C:/guvenli-dizin/pusula-upload.jks
+storePassword=YEREL_DEGER
+keyPassword=YEREL_DEGER
+keyAlias=upload

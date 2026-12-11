@@ -1,0 +1,60 @@
+# Standalone production stack: docker compose -f compose.tls.yaml up -d --build
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      PUSULA_ENV: production
+      PUSULA_COOKIE_SECURE: '1'
+      FORWARDED_ALLOW_IPS: '172.29.83.2,127.0.0.1'
+      PUSULA_ALLOWED_HOSTS: '${PUSULA_DOMAIN:?Set a public DNS hostname}'
+      PUSULA_DB_PATH: /app/data/pusula.sqlite3
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 768m
+    pids_limit: 128
+    healthcheck:
+      test: ['CMD', 'python', '-c', 'import os,urllib.request; r=urllib.request.Request("http://127.0.0.1:8000/api/ready",headers={"Host":os.environ["PUSULA_ALLOWED_HOSTS"],"X-Forwarded-Proto":"https"}); assert urllib.request.urlopen(r,timeout=4).status==200']
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 30s
+    volumes:
+      - pusula_data:/app/data
+    networks:
+      private:
+        ipv4_address: 172.29.83.3
+  proxy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      PUSULA_DOMAIN: '${PUSULA_DOMAIN:?Set a public DNS hostname}'
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 256m
+    pids_limit: 128
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      private:
+        ipv4_address: 172.29.83.2
+networks:
+  private:
+    ipam:
+      config:
+        - subnet: 172.29.83.0/24
+volumes:
+  pusula_data:
+  caddy_data:
+  caddy_config:

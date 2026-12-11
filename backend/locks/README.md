@@ -1,0 +1,5 @@
+# Dependency locks (S002)
+
+No lock is supplied without successful target-host resolution. Missing locks are a hard failure for formal acceptance. Generate candidates using `python qa/dependency_lock.py generate PROFILE` from backend on the actual CPython/OS/architecture. Review and commit both files; the SHA-256 metadata detects stale inputs, not publisher authenticity. `install` forces hash-checked wheels in a fresh environment; `verify` checks the installed package set and pip consistency. Use trusted PyPI only. Python patch version, pip version, OS image, SDK, Gradle, browser and toolchain pinning remain separate reproducibility requirements.
+
+Required profiles: Linux CPython 3.13 x86_64 dev and qa; Windows CPython 3.13 x86_64 dev, qa, runtime and desktop; Exact production Docker base image, Linux CPython 3.12 x86_64 runtime and runtime-push (push only if enabled). Generate different locks for other architectures. Generation must be separate from acceptance. Do not use an old or synthetic lock to satisfy the gate.

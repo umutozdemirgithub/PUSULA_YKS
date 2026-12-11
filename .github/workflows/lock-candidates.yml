@@ -1,0 +1,81 @@
+name: Pusula S002-T08 lock candidates (not acceptance)
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  linux-locks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [dev, qa]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+          architecture: x64
+      - name: Generate and install exact Linux wheel candidate
+        run: python -B backend/qa/t08_lock_candidate.py '${{ matrix.profile }}' --output "$RUNNER_TEMP/t08-${{ matrix.profile }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: t08-linux-${{ matrix.profile }}
+          path: ${{ runner.temp }}/t08-${{ matrix.profile }}/
+          if-no-files-found: error
+  docker-runtime-locks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [runtime, runtime-push]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve and install inside exact production base image (amd64)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/t08-${{ matrix.profile }}"
+          image=$(sed -n 's/^FROM //p' backend/Dockerfile)
+          [[ "$image" =~ ^python:3\.12-slim@sha256:[0-9a-f]{64}$ ]]
+          docker pull --platform linux/amd64 "$image" 2>&1 | tee "$RUNNER_TEMP/t08-docker-pull.log"
+          docker image inspect "$image" > "$RUNNER_TEMP/t08-docker-image.json"
+          docker run --rm --platform linux/amd64 \
+            -e PUSULA_T08_IMAGE="$image" -e GITHUB_SHA -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source" \
+            --mount "type=bind,source=$RUNNER_TEMP/t08-${{ matrix.profile }},target=/evidence" \
+            "$image" python -B /source/backend/qa/t08_lock_candidate.py '${{ matrix.profile }}' --output /evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: t08-docker-${{ matrix.profile }}
+          path: |
+            ${{ runner.temp }}/t08-${{ matrix.profile }}/
+            ${{ runner.temp }}/t08-docker-pull.log
+            ${{ runner.temp }}/t08-docker-image.json
+          if-no-files-found: error
+  flutter-lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.9'
+      - name: Resolve and enforce Flutter candidate
+        run: python3 -B backend/qa/t08_lock_candidate.py flutter --output "$RUNNER_TEMP/t08-flutter"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: t08-flutter
+          path: ${{ runner.temp }}/t08-flutter/
+          if-no-files-found: error

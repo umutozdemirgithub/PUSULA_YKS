@@ -1,0 +1,9 @@
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+const handlers={},cache=new Map(),removed=[];let claimed=false;
+const c={addAll:async paths=>{for(const p of paths)cache.set(p.url,new Response('installed '+p.url))},match:async k=>cache.get(k)};
+class RequestMock{constructor(url){this.url=url}}
+const ctx=vm.createContext({URL,Response,Request:RequestMock,caches:{open:async()=>c,keys:async()=>['pusula-shell-v-old','pusula-shell-v10000','pusula-shell-v10001','other'],delete:async k=>removed.push(k)},self:{location:{origin:'https://qa.test'},clients:{claim:async()=>{claimed=true}},addEventListener:(n,f)=>handlers[n]=f}});
+vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../static/sw.js'),'utf8'),ctx);
+async function event(name){let p;handlers[name]({waitUntil:x=>p=x});await p}
+function request(path,method='GET',mode='cors'){let p;handlers.fetch({request:{url:'https://qa.test'+path,method,mode},respondWith:x=>p=x});return p}
+(async()=>{await event('install');assert.equal(cache.size,22);assert.equal(await (await request("/assets/advanced.js?v=10001")).text(),"installed /assets/advanced.js?v=10001");assert.equal(await (await request('/?launch=1','GET','navigate')).text(),'installed /');assert.equal(await (await request('/assets/app.js?v=10001')).text(),'installed /assets/app.js?v=10001');assert.equal(request('/api/v1/snapshot'),undefined);assert.equal(request('/assets/app.js?v=old'),undefined);assert.equal(request('/','POST'),undefined);cache.delete('/assets/app.js?v=10001');assert.equal((await request('/assets/app.js?v=10001')).status,503);await event('activate');assert(claimed);assert.deepEqual(removed,['pusula-shell-v-old','pusula-shell-v10000']);console.log('PASS version-isolated immutable public shell, offline navigation, API bypass, activation cleanup')})().catch(e=>{console.error(e);process.exitCode=1});

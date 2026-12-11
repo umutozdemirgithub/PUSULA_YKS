@@ -1,0 +1,9 @@
+# v10.0.1 — İşletim ve güvenlik
+
+- Yerel Offline sunucu yalnızca loopback dinler, host kısıtı vardır. Gerçek merkezi kullanım için HTTPS, host doğrulama, güvenli çerez, yönetilen yedek ve erişim politikası kullanılır.
+- Online ve mobil istemcilerde dinamik sunucu bağlantısı korunur; sağlık yanıtı tam sürüm eşleşmesi ister. Kullanıcı adı/parola sağlık kontrolüne eklenmez. HTTPS doğrulaması devre dışı bırakılmaz.
+- `backend/compose.tls.yaml` ile üretim konfigürasyonu, `compose.backup.yaml` ile yedekleme altyapısı; `backend/.env.example` ortam değişkenlerinin örneğidir. Gerçek anahtarları kaynak kontrolüne eklemeyin. `PUSULA_ENV=production`, `PUSULA_COOKIE_SECURE=1` ve gerçek host ayarlarını doğrulayın.
+- Web Push: `PUSULA_VAPID_PUBLIC`, `PUSULA_VAPID_PRIVATE_FILE`, `PUSULA_VAPID_SUBJECT`. FCM: `PUSULA_FCM_PROJECT`, `GOOGLE_APPLICATION_CREDENTIALS`. Gerçek sağlayıcı dosyaları ve kimlik bilgileri pakete dahil değildir. `requirements-push.txt` isteğe bağlı sunucu bağımlılıklarını içerir. Dağıtımda sağlayıcı ve istemci yapılandırması ayrıca yapılmalıdır.
+- Yerel offline veriler: Windows hesabına özel dizin, SQLite ve güvenli fiziksel cihaz gerektirir. Ham yedek şifrelenmemiştir; erişimi kısıtlayın. Mobilde şifreli yerel depo/işlem kuyruğu ve sunucu izolasyonu korunur; tüm modüllerin cihaz kabulü tamamlanmamıştır.
+- Kullanıcı verileri, parolalar, üretim sertifikaları, VAPID/FCM anahtarları, APK imzalama anahtarları, Apple imzalama materyalleri, derleme önbelleği dağıtım ZIP'inde bulunmamalı. PyInstaller ve Flutter obfuscation tersine mühendisliği zorlaştırır, imkânsız kılmaz. Kritik ticari kararların merkezi sunucuda tutulması önerilir.
+- Güncelleme: üretim verilerini önce yedekle; imza ve sürüm eşleşmesini doğrula; test ortamında geçişi dene. Otomatik güncelleme servisi ve lisans doğrulama mekanizması bu sürümde yoktur.

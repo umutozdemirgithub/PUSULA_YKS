@@ -1,0 +1,31 @@
+# Optional override: docker compose -f compose.tls.yaml -f compose.backup.yaml up -d --build
+services:
+  backup:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      PUSULA_DB_PATH: /app/data/pusula.sqlite3
+      PUSULA_BACKUP_KEY_FILE: /run/secrets/pusula_backup_key
+    secrets: [pusula_backup_key]
+    volumes:
+      - pusula_data:/app/data:ro
+      - pusula_backups:/app/data-backups
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    command: ['sh','-ec','while true; do python ops_cycle.py backup --directory /app/data-backups || exit 1; sleep 86400; done']
+    healthcheck:
+      test: ['CMD','python','ops_cycle.py','check','--directory','/app/data-backups','--max-hours','26']
+      interval: 5m
+      timeout: 10s
+      retries: 2
+      start_period: 30s
+secrets:
+  pusula_backup_key:
+    file: '${PUSULA_BACKUP_KEY_PATH:?Set external backup key file path}'
+volumes:
+  pusula_backups:

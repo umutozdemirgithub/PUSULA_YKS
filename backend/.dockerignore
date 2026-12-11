@@ -1,0 +1,14 @@
+.venv
+__pycache__
+.pytest_cache
+data/*
+!.gitkeep
+*.sqlite3
+.env
+*.fernet
+*.sqlite3-wal
+*.sqlite3-shm
+*.jsonl
+
+.venv-acceptance
+.venv-lock
