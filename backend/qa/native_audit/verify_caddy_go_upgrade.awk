@@ -25,7 +25,7 @@ FILENAME==ARGV[4] {
     next
 }
 END {
-    if (np!=7 || no==0 || no!=nr) fail("policy or inventory count mismatch")
+    if (np!=14 || no==0 || no!=nr) fail("policy or inventory count mismatch")
     for (p in target) {
         if (!(p in orig) || ov[p]!=prior[p]) fail("original pin mismatch: " p)
         if (!(p in rebuilt) || rv[p]!=target[p]) fail("target pin mismatch: " p)

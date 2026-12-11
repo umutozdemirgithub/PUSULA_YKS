@@ -1,0 +1,5 @@
+# S002-T09 Caddy Go HF05 (RC19 candidate)
+
+Baseline RC18: both CI workflows passed, six target records removed. RC19 targets CVE-2026-128085 in SDK, SDK/log and trace; 3 records, 1 CVE. Use upstream v1.47.0 core module family, including stabilized log and sdk/log v1.47.0 tags. Preserve seven RC18 security upgrades, Caddy source, Go toolchain, release tags, Alpine pins, module registry, capability and all application locks. Cumulative policy permits exactly 14 named binary module upgrades versus official base; remaining 132 must match byte-for-byte inventory records. No new/removal binary modules. Exporters/contrib unchanged unless a separate reviewed candidate is required. Existing go.sum verification and host policy are unchanged.
+
+Upstream: https://github.com/open-telemetry/opentelemetry-go/tree/v1.47.0 (module manifests; sdk/log/v1.47.0 and log/v1.47.0 tags verified). Real compatibility and dependency resolution require CI. No vulnerability filter or waiver. go-jose and Android remain open. RC17 and RC18 Trivy DB timestamps differ. Production acceptance false.

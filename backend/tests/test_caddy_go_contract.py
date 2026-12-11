@@ -122,3 +122,25 @@ def test_final_capability_contract(tmp_path, cap, case):
     r=subprocess.run(['sh','-c',code],env=env,capture_output=True,text=True)
     assert (r.returncode==0)==(case=='exact'),r.stdout+r.stderr
     if case=='exact': assert state.read_text()==cap
+
+
+def test_cumulative_reviewed_upgrade_policy():
+    rows=[tuple(line.split()) for line in (ROOT/'qa/native_audit/caddy_go_upgrade.tsv').read_text().splitlines()]
+    assert len(rows)==len({r[0] for r in rows})==14
+    assert dict((n,(o,t)) for n,o,t in rows)=={
+        'github.com/klauspost/compress': ('v1.20.1', 'v1.20.2'),
+        'golang.org/x/crypto': ('v0.57.0', 'v0.60.0'),
+        'golang.org/x/net': ('v0.60.0', 'v0.64.0'),
+        'golang.org/x/sync': ('v0.23.0', 'v0.25.0'),
+        'golang.org/x/sys': ('v0.48.0', 'v0.50.0'),
+        'golang.org/x/term': ('v0.46.0', 'v0.48.0'),
+        'golang.org/x/text': ('v0.42.0', 'v0.44.0'),
+        'go.opentelemetry.io/otel': ('v1.46.0', 'v1.47.0'),
+        'go.opentelemetry.io/otel/log': ('v0.22.0', 'v1.47.0'),
+        'go.opentelemetry.io/otel/metric': ('v1.46.0', 'v1.47.0'),
+        'go.opentelemetry.io/otel/sdk': ('v1.46.0', 'v1.47.0'),
+        'go.opentelemetry.io/otel/sdk/log': ('v0.22.0', 'v1.47.0'),
+        'go.opentelemetry.io/otel/sdk/metric': ('v1.46.0', 'v1.47.0'),
+        'go.opentelemetry.io/otel/trace': ('v1.46.0', 'v1.47.0'),
+    }
+    assert 'np!=14' in (ROOT/'qa/native_audit/verify_caddy_go_upgrade.awk').read_text()
