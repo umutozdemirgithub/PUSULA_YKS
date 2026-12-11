@@ -1,5 +1,32 @@
 FROM python:3.12-slim@sha256:37fc60d303cb9294d3718b5b48998a0210bb1c73611c1399ef5eb7964c0536e5
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+# RC10 Trivy remediation candidate: exact Debian security revisions; fail closed.
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        fonts-dejavu-core \
+        libc-bin=2.41-12+deb13u6 \
+        libc6=2.41-12+deb13u6 \
+        libssl3t64=3.5.10-1~deb13u1 \
+        openssl=3.5.10-1~deb13u1 \
+        openssl-provider-legacy=3.5.10-1~deb13u1 \
+        libzstd1=1.5.7+dfsg-1+deb13u1 \
+        login.defs=1:4.17.4-2+deb13u1 \
+        passwd=1:4.17.4-2+deb13u1 \
+    && for spec in \
+        libc-bin=2.41-12+deb13u6 \
+        libc6=2.41-12+deb13u6 \
+        libssl3t64=3.5.10-1~deb13u1 \
+        openssl=3.5.10-1~deb13u1 \
+        openssl-provider-legacy=3.5.10-1~deb13u1 \
+        libzstd1=1.5.7+dfsg-1+deb13u1 \
+        login.defs=1:4.17.4-2+deb13u1 \
+        passwd=1:4.17.4-2+deb13u1; do \
+        test "$(dpkg-query -W -f='${Version}' "${spec%%=*}")" = "${spec#*=}" || exit 1; \
+    done \
+    && rm -rf /var/lib/apt/lists/*
+# Pin the installer independently of application dependency locks (official PyPI wheel).
+RUN printf '%s\n' 'pip==26.3.1 --hash=sha256:5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb' > /tmp/pusula-pip-security.txt \
+    && python -m pip --isolated --disable-pip-version-check install --no-cache-dir --require-hashes --only-binary=:all: --no-deps --index-url https://pypi.org/simple -r /tmp/pusula-pip-security.txt \
+    && python -c "import importlib.metadata as m; assert m.version('pip') == '26.3.1'" \
+    && rm -f /tmp/pusula-pip-security.txt
 WORKDIR /app
 COPY requirements*.txt ./
 COPY locks ./locks

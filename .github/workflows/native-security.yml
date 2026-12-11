@@ -6,6 +6,11 @@ on:
     paths:
       - '.github/workflows/native-security.yml'
       - 'backend/qa/native_audit/**'
+      - 'backend/Dockerfile'
+      - 'backend/compose.tls.yaml'
+      - 'backend/locks/**'
+      - 'mobile/android/**'
+      - 'mobile/pubspec.lock'
 permissions:
   contents: read
 jobs:
