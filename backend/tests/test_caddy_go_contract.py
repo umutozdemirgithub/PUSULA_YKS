@@ -24,7 +24,8 @@ def test_runtime_stage_boundary():
     assert 'COPY --from=caddy-builder /out/evidence/' in final
     assert 'test ! -e /opt/pusula-go/go/bin/go' in final
     assert 'go install' not in final and 'apk add' not in final
-    assert 'setcap cap_net_bind_service=+ep' in final
+    assert 'setcap cap_net_bind_service=p /usr/bin/caddy' in final
+    assert 'setcap cap_net_bind_service=ep /usr/bin/caddy' in final
     assert 'Unexpected original Caddy capability' in final
 
 def test_actual_proxy_evidence():
@@ -39,14 +40,14 @@ def test_authenticated_wrapper_contract():
     assert '$(go env GOMODCACHE)/github.com/caddyserver/caddy/v2@v2.11.9/cmd/caddy/main.go' in SCRIPT
     assert 'cp "$upstream" main.go' in SCRIPT
     assert 'go mod verify' in SCRIPT
-    assert 'go build -mod=readonly' in SCRIPT
+    assert 'go build -mod=readonly -tags=nobadger,nomysql,nopgx -trimpath' in SCRIPT
     assert 'go install -trimpath' not in SCRIPT
     assert 'Caddy build failed at stage:' in SCRIPT
     assert 'wrapper-go-mod.txt wrapper-go-sum.txt' in WORKFLOW
 
 
 @pytest.mark.skipif(os.name == 'nt' or not shutil.which('sh') or not shutil.which('awk'), reason='POSIX build acceptance simulation')
-@pytest.mark.parametrize('case', ['exact','compiler','main-only','wrong-caddy','missing-checksum','duplicate-caddy','cli-version','replacement','dep-version','dep-checksum','module-drift','empty-modules'])
+@pytest.mark.parametrize('case', ['exact','compiler','main-only','wrong-caddy','missing-checksum','duplicate-caddy','cli-version','replacement','dep-version','dep-checksum','source-checksum','extra-dep','missing-dep','module-drift','empty-modules'])
 def test_actual_binary_acceptance(tmp_path, case):
     # Execute the production acceptance shell against synthetic evidence (not a real Go build).
     out=tmp_path/'out'; evidence=out/'evidence'; evidence.mkdir(parents=True)
@@ -66,6 +67,9 @@ def test_actual_binary_acceptance(tmp_path, case):
     elif case=='replacement': rebuilt+='\t=>\texample.org/replacement\tv1.0.0\n'
     elif case=='dep-version': rebuilt=rebuilt.replace('v1.2.3','v1.2.4')
     elif case=='dep-checksum': rebuilt=rebuilt.replace('h1:dep','h1:other')
+    elif case=='source-checksum': rebuilt=rebuilt.replace('h1:caddy','h1:changed')
+    elif case=='extra-dep': rebuilt+='\tdep\texample.org/extra\tv1.0.0\th1:extra\n'
+    elif case=='missing-dep': rebuilt=rebuilt.replace(dep,'')
     elif case=='module-drift': rebuilt_modules+='http.handlers.extra\n'
     elif case=='empty-modules': rebuilt_modules=''
     for name,value in {'original-buildinfo.txt':original,'rebuilt-buildinfo.txt':rebuilt,'rebuilt-version.txt':version,'original-modules.txt':modules,'rebuilt-modules.txt':rebuilt_modules}.items():
@@ -77,3 +81,24 @@ def test_actual_binary_acceptance(tmp_path, case):
     result=subprocess.run(['sh','-c','set -eu\n'+code],capture_output=True,text=True)
     assert (result.returncode==0)==(case=='exact'),result.stdout+result.stderr
     assert (evidence/'rebuilt-binary.sha256').exists()==(case=='exact')
+
+
+@pytest.mark.skipif(os.name == 'nt' or not shutil.which('sh') or not shutil.which('awk'), reason='POSIX capability simulation')
+@pytest.mark.parametrize('cap,case', [('','exact'),('cap_net_bind_service=p','exact'),('cap_net_bind_service=ep','exact'),('cap_sys_admin=ep','unexpected'),('cap_net_bind_service=p','not-restored'),('cap_net_bind_service=p','setcap-failed')])
+def test_final_capability_contract(tmp_path, cap, case):
+    # Execute the actual final RUN body against command doubles, not a real kernel capability.
+    import hashlib
+    binary=tmp_path/'caddy'; binary.write_bytes(b'candidate')
+    evidence=tmp_path/'evidence'; evidence.mkdir()
+    (evidence/'rebuilt-binary.sha256').write_text(hashlib.sha256(binary.read_bytes()).hexdigest()+'\n')
+    (evidence/'original-capability.txt').write_text(cap+'\n')
+    state=tmp_path/'cap-state'; state.write_text('')
+    commands={'setcap': '#!/bin/sh\n[ "$CASE" != setcap-failed ] || exit 11\n[ "$CASE" = not-restored ] || printf "%s" "$1" > "$STATE"\n', 'getcap':'#!/bin/sh\nif [ -s "$STATE" ]; then printf "%s %s\\n" "$1" "$(cat "$STATE")"; fi\n', 'caddy':'#!/bin/sh\necho v2.11.9\n'}
+    for name,content in commands.items():
+        p=tmp_path/name if name!='caddy' else tmp_path/'bin'/'caddy'; p.parent.mkdir(exist_ok=True); p.write_text(content); p.chmod(0o755)
+    code=DOCKER.split('FROM caddy-os AS caddy-runtime',1)[1].split('RUN ',1)[1]
+    code=code.replace('/usr/bin/caddy',str(binary)).replace('/usr/share/pusula/caddy-build/',str(evidence)+'/').replace('/tmp/caddy-final-capability.txt',str(tmp_path/'final-cap')).replace('/opt/pusula-go/go/bin/go',str(tmp_path/'absent-go'))
+    env=dict(os.environ, PATH=str(tmp_path/'bin')+os.pathsep+str(tmp_path)+os.pathsep+os.environ['PATH'],CASE=case,STATE=str(state))
+    r=subprocess.run(['sh','-c',code],env=env,capture_output=True,text=True)
+    assert (r.returncode==0)==(case=='exact'),r.stdout+r.stderr
+    if case=='exact': assert state.read_text()==cap

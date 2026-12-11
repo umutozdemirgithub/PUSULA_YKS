@@ -48,7 +48,8 @@ go mod verify
 cp go.mod /out/evidence/wrapper-go-mod.txt
 cp go.sum /out/evidence/wrapper-go-sum.txt
 stage=compile
-go build -mod=readonly -trimpath -ldflags='-s -w' -o /out/caddy .
+# Match upstream v2.11.9 .goreleaser.yml builds.tags (not optional database drivers).
+go build -mod=readonly -tags=nobadger,nomysql,nopgx -trimpath -ldflags='-s -w' -o /out/caddy .
 stage=rebuilt-binary-inventory
 go version -m /out/caddy > /out/evidence/rebuilt-buildinfo.txt
 /out/caddy list-modules > /out/evidence/rebuilt-modules.txt
@@ -58,6 +59,11 @@ stage=compiler-and-caddy-version
 # The wrapper is the main module; upstream Caddy must be a unique, authenticated dependency.
 awk 'NR==1 { compiler=($NF=="go1.27.5") } $1=="dep" && $2=="github.com/caddyserver/caddy/v2" { n++; if ($3=="v2.11.9" && $4 ~ /^h1:.+/) ok++ } END {exit !(compiler && n==1 && ok==1)}' /out/evidence/rebuilt-buildinfo.txt || { echo 'Compiler or Caddy dependency buildinfo mismatch' >&2; exit 1; }
 grep -E '^v2\.11\.9([[:space:]]|$)' /out/evidence/rebuilt-version.txt || { echo 'Caddy CLI version mismatch:' >&2; cat /out/evidence/rebuilt-version.txt >&2; exit 1; }
+stage=caddy-source-equality
+for kind in original rebuilt; do
+    awk '$1=="dep" && $2=="github.com/caddyserver/caddy/v2" { n++; if ($3=="v2.11.9" && $4 ~ /^h1:.+/) {ok++; print $2, $3, $4} } END {exit !(n==1 && ok==1)}' "/out/evidence/$kind-buildinfo.txt" > "/tmp/$kind-caddy-source.txt" || { echo "Invalid Caddy source evidence: $kind" >&2; exit 1; }
+done
+cmp /tmp/original-caddy-source.txt /tmp/rebuilt-caddy-source.txt || { echo "Caddy source checksum drift" >&2; exit 1; }
 stage=module-replacement-check
 if grep -Eq '^[[:space:]]*=>' /out/evidence/original-buildinfo.txt /out/evidence/rebuilt-buildinfo.txt; then echo 'Module replacement requires separate review' >&2; exit 1; fi
 stage=dependency-inventory
