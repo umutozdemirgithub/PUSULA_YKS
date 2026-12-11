@@ -1,0 +1,43 @@
+name: Pusula S002-T09 Caddy JOSE migration candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: ['phase/S002-T08-locks']
+    paths:
+      - '.github/workflows/caddy-migration-candidate.yml'
+      - 'backend/qa/caddy_migration/**'
+permissions:
+  contents: read
+jobs:
+  migration-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      OUT: ${{ github.workspace }}/caddy-migration-evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 backend/qa/native_audit/evidence.py "$OUT" verify
+      - name: Rebuild exact RC19 builder
+        run: docker build --platform linux/amd64 --pull --target caddy-builder -f backend/Dockerfile.caddy -t pusula-caddy-migration:baseline backend
+      - name: Run isolated migration candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/caddy-baseline"
+          cp backend/qa/caddy_risk/rc19-baseline.sha256 backend/Caddyfile "$RUNNER_TEMP/caddy-baseline/"
+          docker run --rm --platform linux/amd64 --entrypoint /bin/sh \
+            -v "$GITHUB_WORKSPACE/backend/qa/caddy_migration:/audit:ro" \
+            -v "$RUNNER_TEMP/caddy-baseline:/baseline:ro" \
+            -v "$OUT:/evidence" pusula-caddy-migration:baseline /audit/collect.sh
+          (cd backend && python3 -m qa.caddy_migration.review "$OUT" qa/native_audit/caddy_go_upgrade.tsv)
+      - name: Hash evidence
+        if: always()
+        run: python3 backend/qa/native_audit/evidence.py "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: caddy-jose-migration-candidate
+          path: ${{ env.OUT }}
+          if-no-files-found: error
