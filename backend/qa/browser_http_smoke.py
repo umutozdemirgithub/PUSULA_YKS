@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as tmp:
     raise
    page.locator('#offlineUnlock button[type=submit]').click()
    page.locator('section.offline-banner').wait_for(timeout=8000)
-   assert page.evaluate("async()=> (await (await caches.open('pusula-shell-v10001')).keys()).every(r=>!new URL(r.url).pathname.startsWith('/api/'))")
+   assert page.evaluate("async()=>{const key='pusula-shell-v10001-rc22';if(!(await caches.keys()).includes(key))return false;const urls=(await (await caches.open(key)).keys()).map(r=>new URL(r.url));return urls.length>0&&urls.every(u=>!u.pathname.startsWith('/api/'))}")
    assert not errors,errors
    print('PASS real Chromium HTTP, session cookie, student creation, theme, Service Worker, offline reload and vault unlock')
    browser.close()

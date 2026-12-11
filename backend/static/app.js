@@ -1,6 +1,8 @@
 'use strict';
 const root=document.getElementById('root');
-const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+// Academic calendar dates must match the server's Europe/Istanbul calendar, regardless of browser timezone.
+const academicDateFormat=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Istanbul',calendar:'gregory',numberingSystem:'latn',year:'numeric',month:'2-digit',day:'2-digit'});
+const today=(instant=new Date())=>{const p=Object.fromEntries(academicDateFormat.formatToParts(instant).map(x=>[x.type,x.value]));return `${p.year}-${p.month}-${p.day}`};
 const addDays=(s,n)=>{const d=new Date(s+'T12:00:00');d.setDate(d.getDate()+n);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 const weekOf=s=>{const d=new Date(s+'T12:00:00'),diff=(d.getDay()+6)%7;return addDays(s,-diff)};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

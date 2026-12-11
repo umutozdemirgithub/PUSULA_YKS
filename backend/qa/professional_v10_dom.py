@@ -6,15 +6,18 @@ from PIL import Image
 os.chdir(Path(__file__).resolve().parents[1]);sys.path.insert(0,os.getcwd())
 from playwright.sync_api import sync_playwright, expect
 from server import db
+from server.insights import local_today
 from server.app import app,hasher
 from fastapi.testclient import TestClient
 with tempfile.TemporaryDirectory() as tmp:
     db.DB_PATH=Path(tmp)/'test.sqlite3';db.init_db()
     with db.connect(write=True) as c:c.execute('INSERT INTO users(id,email,password_hash,role,name,active,created_at) VALUES(?,?,?,?,?,1,?)',('coach','coach@example.test',hasher.hash('SafeExample!12345'),'coach','Test Koç',db.now()))
     with TestClient(app) as api,sync_playwright() as pw:
-        browser=pw.chromium.launch(executable_path=os.getenv('PUSULA_CHROMIUM') or None,headless=True,args=['--no-sandbox','--disable-dev-shm-usage']);page=browser.new_page(viewport={'width':1440,'height':900},reduced_motion='reduce');page.set_default_timeout(12000);errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+        browser=pw.chromium.launch(executable_path=os.getenv('PUSULA_CHROMIUM') or None,headless=True,args=['--no-sandbox','--disable-dev-shm-usage']);page=browser.new_page(viewport={'width':1440,'height':900},reduced_motion='reduce',timezone_id='UTC');page.set_default_timeout(12000);errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
         def request(path,method,body):
             r=api.request(method,path,headers={'X-Pusula-Request':'1','Content-Type':'application/json'},content=body)
+            if path == '/api/v1/tasks' and method == 'POST' and r.status_code >= 400:
+                print('Task creation rejected:',r.status_code,r.text,flush=True)
             return {'status':r.status_code,'body':r.text}
         page.expose_function('testApi',request);page.set_content('<html lang="tr"><body><div id="root"></div><div id="toast"></div></body></html>')
         for css in ['style.css','premium.css']:page.add_style_tag(path=str(Path('static')/css))
@@ -33,6 +36,8 @@ with tempfile.TemporaryDirectory() as tmp:
         source=slots.first.evaluate("b=>({day:b.parentElement.dataset.a6Day, minute:b.parentElement.dataset.a6Minute})")
         target=slots.nth(8).evaluate("b=>({day:b.parentElement.dataset.a6Day, minute:b.parentElement.dataset.a6Minute})")
         assert source!=target,(source,target)
+        assert page.evaluate('today()') == local_today().isoformat(), 'Browser/server academic day mismatch'
+        assert source['day'] >= local_today().isoformat(), source
         def cell(c):return page.locator(f'[data-a6-day="{c["day"]}"][data-a6-minute="{c["minute"]}"] [data-pro-slot]')
         def saved_task():
             with db.connect(read=True) as c:

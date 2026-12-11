@@ -26,6 +26,6 @@ def test_no_old_version_frontend_assets():
     assert '/assets/features.js' in html
     assert '<script src="/assets/features.js"' in html or '/assets/features.js' in html
     sw=(static/'sw.js').read_text('utf-8')
-    assert 'pusula-shell-v10001' in sw
+    assert 'pusula-shell-v10001-rc22' in sw
     assert '/api/v1/snapshot' in (static/'features.js').read_text('utf-8')
     assert (ROOT/'mobile'/'test'/'widget_test.dart').read_text('utf-8').find('PusulaApp')>0

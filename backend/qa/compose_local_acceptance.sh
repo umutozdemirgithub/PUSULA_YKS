@@ -2,6 +2,16 @@
 # Local, synthetic production-mode test. Uses a dedicated Compose project.
 set -euo pipefail
 backend=$(cd "$(dirname "$0")/.." && pwd)
+candidate_mode=${PUSULA_QA_JOSE_CANDIDATE:-0}
+case "$candidate_mode" in 0|1) ;; *) echo 'Invalid candidate mode' >&2; exit 1 ;; esac
+candidate_image=pusula-caddy:rc21-locked-runtime
+candidate_sha=a480f722a09eede7c5d1800b783318f6ba3185f1f87ef79e2583c72b0ba4d15c
+candidate_override=''
+if [ "$candidate_mode" = 1 ]; then
+  candidate_id=$(docker image inspect "$candidate_image" --format '{{.Id}}')
+  test -n "$candidate_id"
+  candidate_override=$(printf '    image: %s\n    build: !reset null\n    pull_policy: never' "$candidate_image")
+fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/pusula-compose-qa.XXXXXX")
 project="pusula-qa-$(basename "$scratch" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')"
 export PUSULA_DOMAIN=pusula.qa.test
@@ -31,6 +41,7 @@ sed '/encode zstd gzip/i\    tls internal' "$backend/Caddyfile" > "$scratch/Cadd
 cat > "$scratch/override.yaml" <<EOF
 services:
   proxy:
+$candidate_override
     ports: !reset []
     volumes:
       - $scratch/Caddyfile:/etc/caddy/Caddyfile:ro
@@ -40,8 +51,16 @@ services:
 EOF
 
 "${compose[@]}" config --quiet
+if [ "$candidate_mode" = 1 ]; then
+  "${compose[@]}" config --format json | "$python_cmd" -c 'import json,sys; p=json.load(sys.stdin)["services"]["proxy"]; assert p["image"]=="pusula-caddy:rc21-locked-runtime" and not p.get("build") and p["pull_policy"]=="never",p'
+fi
 "${compose[@]}" up -d --build --wait --wait-timeout 120
 proxy=$("${compose[@]}" ps -q proxy)
+if [ "$candidate_mode" = 1 ]; then
+  test "$(docker inspect "$proxy" --format '{{.Image}}')" = "$candidate_id"
+  test "$(docker exec "$proxy" sha256sum /usr/bin/caddy | awk '{print $1}')" = "$candidate_sha"
+  printf 'PASS candidate running image: %s; binary: %s\n' "$candidate_id" "$candidate_sha"
+fi
 for attempt in {1..20}; do
   if docker cp "$proxy:/data/caddy/pki/authorities/local/root.crt" "$scratch/root.crt" 2>/dev/null; then break; fi
   sleep 1

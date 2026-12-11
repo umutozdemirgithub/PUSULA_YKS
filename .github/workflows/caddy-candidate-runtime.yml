@@ -1,0 +1,88 @@
+name: Pusula S002-T09 Caddy locked candidate runtime
+on:
+  workflow_dispatch:
+  push:
+    branches: ['phase/S002-T08-locks']
+    paths:
+      - '.github/workflows/caddy-candidate-runtime.yml'
+      - 'backend/qa/caddy_candidate_runtime/**'
+      - 'backend/qa/compose_local_acceptance.sh'
+permissions:
+  contents: read
+jobs:
+  locked-candidate-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      OUT: ${{ github.workspace }}/caddy-candidate-runtime-evidence
+      IMAGE: pusula-caddy:rc21-locked-runtime
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 backend/qa/native_audit/evidence.py "$OUT" verify
+      - name: Build isolated exact RC21 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          { cat backend/Dockerfile.caddy; printf '\n'; cat backend/qa/caddy_candidate_runtime/Dockerfile.fragment; } > "$RUNNER_TEMP/Dockerfile.caddy.candidate"
+          docker build --platform linux/amd64 --pull --target caddy-jose-runtime -f "$RUNNER_TEMP/Dockerfile.caddy.candidate" -t "$IMAGE" backend
+          docker image inspect "$IMAGE" > "$OUT/image-inspect.json"
+          for name in buildinfo.txt modules.txt binary.sha256 original-capability.txt; do
+            docker run --rm --platform linux/amd64 --entrypoint cat "$IMAGE" "/usr/share/pusula/caddy-candidate/$name" > "$OUT/$name"
+          done
+          cmp "$OUT/buildinfo.txt" backend/qa/caddy_candidate_runtime/locks/buildinfo.txt
+          cmp "$OUT/modules.txt" backend/qa/caddy_candidate_runtime/locks/modules.txt
+          test "$(cat "$OUT/binary.sha256")" = "$(awk '{print $1}' backend/qa/caddy_candidate_runtime/locks/binary.sha256)"
+          docker run --rm --platform linux/amd64 --entrypoint sha256sum "$IMAGE" /usr/bin/caddy > "$OUT/running-binary.sha256"
+          test "$(awk '{print $1}' "$OUT/running-binary.sha256")" = "$(cat "$OUT/binary.sha256")"
+          docker run --rm --platform linux/amd64 --entrypoint apk "$IMAGE" list --manifest > "$OUT/apk-inventory.txt"
+          docker run --rm --platform linux/amd64 --entrypoint getcap "$IMAGE" /usr/bin/caddy > "$OUT/final-capability.txt"
+          test "$(awk '{print $2}' "$OUT/final-capability.txt")" = "$(cat "$OUT/original-capability.txt")"
+      - name: Actual Compose TLS and backup acceptance using candidate image
+        shell: bash
+        run: |
+          set -euo pipefail
+          PUSULA_QA_JOSE_CANDIDATE=1 bash backend/qa/compose_local_acceptance.sh 2>&1 | tee "$OUT/compose-acceptance.log"
+          grep -F 'PASS candidate running image:' "$OUT/compose-acceptance.log"
+          grep -F 'PASS local Caddy TLS' "$OUT/compose-acceptance.log"
+          grep -F 'PASS non-root backup service' "$OUT/compose-acceptance.log"
+      - name: Install fixed Trivy release and verify published checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          v=0.77.0
+          archive="trivy_${v}_Linux-64bit.tar.gz"
+          tmp=$(mktemp -d)
+          cd "$tmp"
+          base="https://github.com/aquasecurity/trivy/releases/download/v${v}"
+          curl --fail --location --retry 4 --retry-delay 5 -o "$archive" "$base/$archive"
+          curl --fail --location --retry 4 --retry-delay 5 -o checksums.txt "$base/trivy_${v}_checksums.txt"
+          echo "8bae635124385ea8e63dfbf5308ea30df8de6326a01be38368360b67de65977a  checksums.txt" | sha256sum -c -
+          awk -v n="$archive" '$2==n || $2=="*"n' checksums.txt > selected.sha256
+          test "$(wc -l < selected.sha256)" -eq 1
+          sha256sum -c selected.sha256
+          cp selected.sha256 "$OUT/trivy-release.sha256"
+          tar -xzf "$archive" trivy
+          install -m 0755 trivy "$RUNNER_TEMP/trivy"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Scan same candidate image, all severities
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect "$IMAGE" --format '{{.Id}}')" = "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[0]["Id"])' "$OUT/image-inspect.json")"
+          export TRIVY_CACHE_DIR="$RUNNER_TEMP/pusula-candidate-trivy"
+          trivy --version > "$OUT/trivy-version.txt"
+          trivy image --image-src docker --scanners vuln --list-all-pkgs --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL --exit-code 0 --timeout 20m --format json --output "$OUT/trivy-vulnerabilities.json" "$IMAGE"
+          trivy image --image-src docker --timeout 20m --format cyclonedx --output "$OUT/container.cdx.json" "$IMAGE"
+          cp "$TRIVY_CACHE_DIR/db/metadata.json" "$OUT/trivy-db-metadata.json"
+          python3 backend/qa/caddy_candidate_runtime/review.py "$OUT"
+      - name: Hash evidence
+        if: always()
+        run: python3 backend/qa/native_audit/evidence.py "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: caddy-locked-candidate-runtime
+          path: ${{ env.OUT }}
+          if-no-files-found: error

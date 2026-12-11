@@ -42,5 +42,5 @@ def test_release_web_assets(env):
     html=coach.get('/').text
     assert '/assets/experience.js' in html
     assert coach.get('/assets/experience.js').status_code==200
-    assert 'pusula-shell-v10001' in coach.get('/sw.js').text
+    assert 'pusula-shell-v10001-rc22' in coach.get('/sw.js').text
     assert 'aria-current' in coach.get('/assets/experience.js').text

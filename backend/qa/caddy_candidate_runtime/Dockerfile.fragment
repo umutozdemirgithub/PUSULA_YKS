@@ -1,0 +1,23 @@
+# Appended only by the isolated candidate workflow. The production Dockerfile is not edited.
+FROM caddy-builder AS caddy-jose-builder
+COPY qa/caddy_risk/rc19-baseline.sha256 /tmp/rc19-baseline.sha256
+COPY qa/caddy_candidate_runtime/locks/ /tmp/rc21-locks/
+COPY qa/caddy_candidate_runtime/build_locked.sh /tmp/build_locked.sh
+RUN sh /tmp/build_locked.sh
+
+FROM caddy-os AS caddy-jose-runtime
+COPY --from=caddy-jose-builder /out/jose-caddy /usr/bin/caddy
+COPY --from=caddy-jose-builder /out/jose-evidence/ /usr/share/pusula/caddy-candidate/
+RUN set -eu; \
+    test "$(sha256sum /usr/bin/caddy | awk '{print $1}')" = "$(cat /usr/share/pusula/caddy-candidate/binary.sha256)"; \
+    case "$(cat /usr/share/pusula/caddy-candidate/original-capability.txt)" in \
+        '') ;; \
+        'cap_net_bind_service=p') setcap cap_net_bind_service=p /usr/bin/caddy ;; \
+        'cap_net_bind_service=ep') setcap cap_net_bind_service=ep /usr/bin/caddy ;; \
+        *) echo 'Unexpected original Caddy capability' >&2; exit 1 ;; \
+    esac; \
+    getcap /usr/bin/caddy > /tmp/caddy-final-capability.txt; \
+    test "$(awk '{print $2}' /tmp/caddy-final-capability.txt)" = "$(cat /usr/share/pusula/caddy-candidate/original-capability.txt)"; \
+    rm /tmp/caddy-final-capability.txt; \
+    caddy version; \
+    test ! -e /opt/pusula-go/go/bin/go
