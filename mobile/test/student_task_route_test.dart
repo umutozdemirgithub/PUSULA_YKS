@@ -77,13 +77,34 @@ void main() {
     final api=TaskRouteApi('student');
     await openApp(tester,api);
     await goTo(tester,'Konular');
-    final action=find.text('Sonuç gir');
-    await tester.ensureVisible(action);
-    await tester.tap(action);
+    final card=find.byKey(const ValueKey('task-entry-t1'));
+    final action=find.descendant(of:card,matching:find.text('Sonuç gir'));
+    expect(action,findsOneWidget);
+    // Layout can place the text behind the bottom NavigationBar even when
+    // the finder resolves. Center it in the scrollable viewport, then
+    // require a real hit-testable target before tapping.
+    await Scrollable.ensureVisible(tester.element(action),alignment:0.5);
     await tester.pumpAndSettle();
-    expect(find.text('Çalışma ayrıntısı · Tekrar et'),findsOneWidget);
-    await tester.tap(find.text('Vazgeç'));
+    final list=find.byType(ListView);
+    expect(list,findsOneWidget);
+    for(var attempt=0;attempt<4&&action.hitTestable().evaluate().isEmpty;attempt++) {
+      expect(action,findsOneWidget);
+      final dy=tester.getCenter(action).dy>tester.getCenter(list).dy?-160.0:160.0;
+      await tester.drag(list,Offset(0,dy));
+      await tester.pumpAndSettle();
+    }
+    expect(action.hitTestable(),findsOneWidget);
+    await tester.tap(action.hitTestable());
     await tester.pumpAndSettle();
+    final dialog=find.byType(AlertDialog);
+    expect(dialog,findsOneWidget);
+    expect(find.descendant(of:dialog,matching:find.text('Çalışma ayrıntısı · Tekrar et')),findsOneWidget);
+    expect(find.descendant(of:dialog,matching:find.text('Koça gönder')),findsOneWidget);
+    final cancel=find.descendant(of:dialog,matching:find.text('Vazgeç'));
+    expect(cancel.hitTestable(),findsOneWidget);
+    await tester.tap(cancel.hitTestable());
+    await tester.pumpAndSettle();
+    expect(dialog,findsNothing);
     expect(api.submissions,0);
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox.shrink());
