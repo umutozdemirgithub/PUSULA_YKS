@@ -819,7 +819,7 @@ class PusulaApi {
     'name': name.trim(), 'email': email.trim().isEmpty ? null : email.trim().toLowerCase(),
     'grade': grade.trim(), 'track': track, 'target': target.trim(),
     'weeklyGoal': weeklyGoal, 'notes': '', 'profileTheme': theme,
-    if(photoBase64!=null) 'photoBase64':photoBase64,
+    'photoBase64': ?photoBase64,
   });
 
   Future<Uint8List> profilePhoto(String studentId) async {
