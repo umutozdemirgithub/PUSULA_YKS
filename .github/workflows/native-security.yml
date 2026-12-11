@@ -113,11 +113,12 @@ jobs:
           set -euo pipefail
           flutter --version --machine > "$OUT/flutter-version.json"
           java -version > "$OUT/java-version.txt" 2>&1
-          sdkmanager --list_installed > "$OUT/android-sdk.txt"
           flutter pub get --enforce-lockfile
           git diff --exit-code -- pubspec.lock
           flutter build apk --debug --no-pub --dart-define=PUSULA_API_BASE=http://10.0.2.2:8000
           sha256sum build/app/outputs/flutter-apk/app-debug.apk > "$OUT/apk.sha256"
+          python3 "$GITHUB_WORKSPACE/backend/qa/native_audit/android_sdk_inventory.py" --self-test
+          python3 "$GITHUB_WORKSPACE/backend/qa/native_audit/android_sdk_inventory.py" --properties android/local.properties --out "$OUT/android-sdk.json"
       - name: Resolve actual debug Maven graph and buildscript classpaths
         working-directory: mobile/android
         shell: bash
