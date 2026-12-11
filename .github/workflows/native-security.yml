@@ -1,0 +1,187 @@
+name: Pusula S002-T09 native security evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: ['phase/S002-T08-locks']
+    paths:
+      - '.github/workflows/native-security.yml'
+      - 'backend/qa/native_audit/**'
+permissions:
+  contents: read
+jobs:
+  container-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [runtime, runtime-push, caddy]
+    env:
+      PROFILE: ${{ matrix.profile }}
+      OUT: ${{ github.workspace }}/native-evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify source bytes and provenance
+        run: python3 backend/qa/native_audit/evidence.py "$OUT" verify
+      - name: Install fixed Trivy release and verify published checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          v=0.77.0
+          archive="trivy_${v}_Linux-64bit.tar.gz"
+          tmp=$(mktemp -d)
+          cd "$tmp"
+          base="https://github.com/aquasecurity/trivy/releases/download/v${v}"
+          curl --fail --location --retry 4 --retry-delay 5 -o "$archive" "$base/$archive"
+          curl --fail --location --retry 4 --retry-delay 5 -o checksums.txt "$base/trivy_${v}_checksums.txt"
+          echo "8bae635124385ea8e63dfbf5308ea30df8de6326a01be38368360b67de65977a  checksums.txt" | sha256sum -c -
+          awk -v n="$archive" '$2==n || $2=="*"n' checksums.txt > selected.sha256
+          test "$(wc -l < selected.sha256)" -eq 1
+          sha256sum -c selected.sha256
+          cp selected.sha256 "$OUT/trivy-release.sha256"
+          tar -xzf "$archive" trivy
+          install -m 0755 trivy "$RUNNER_TEMP/trivy"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Build or pull exact target image
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$PROFILE" == caddy ]]; then
+            image=$(awk '$1=="image:" && $2 ~ /^caddy:/ {print $2}' backend/compose.tls.yaml)
+            [[ "$image" =~ @sha256:[a-f0-9]{64}$ ]]
+            docker pull --platform linux/amd64 "$image"
+          else
+            image="pusula-native-audit:${PROFILE}"
+            push=0
+            if [[ "$PROFILE" == runtime-push ]]; then push=1; fi
+            docker build --platform linux/amd64 --pull --build-arg "PUSULA_ENABLE_PUSH=$push" -t "$image" backend
+          fi
+          echo "AUDIT_IMAGE=$image" >> "$GITHUB_ENV"
+          docker image inspect "$image" > "$OUT/image-inspect.json"
+          docker run --rm --platform linux/amd64 --entrypoint cat "$image" /etc/os-release > "$OUT/os-release.txt"
+          docker version > "$OUT/docker-version.txt"
+          trivy --version > "$OUT/trivy-version.txt"
+      - name: Scan actual image (all severities, including unfixed)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export TRIVY_CACHE_DIR="$RUNNER_TEMP/pusula-trivy-cache"
+          trivy image --image-src docker --scanners vuln --list-all-pkgs --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL --exit-code 0 --timeout 20m --format json --output "$OUT/trivy-vulnerabilities.json" "$AUDIT_IMAGE"
+          trivy image --image-src docker --timeout 20m --format cyclonedx --output "$OUT/container.cdx.json" "$AUDIT_IMAGE"
+          cp "$TRIVY_CACHE_DIR/db/metadata.json" "$OUT/trivy-db-metadata.json"
+          python3 - "$OUT" <<'PY'
+          import json, pathlib, sys
+          p=pathlib.Path(sys.argv[1]); r=json.loads((p/'trivy-vulnerabilities.json').read_text()); sb=json.loads((p/'container.cdx.json').read_text())
+          assert r.get('Results') and any(x.get('Class')=='os-pkgs' and x.get('Packages') for x in r['Results']), 'No OS package evidence'
+          assert sb.get('bomFormat')=='CycloneDX' and sb.get('components'), 'Empty container SBOM'
+          hits=[v for x in r['Results'] for v in x.get('Vulnerabilities',[]) or []]
+          (p/'scan-summary.json').write_text(json.dumps({'status':'FINDINGS_REVIEW_REQUIRED' if hits else 'NO_MATCHES_IN_SCANNER_SCOPE','findings':len(hits),'by_severity':{s:sum(v.get('Severity')==s for v in hits) for s in ['UNKNOWN','LOW','MEDIUM','HIGH','CRITICAL']},'production_acceptance':False},indent=2)+'\n')
+          PY
+      - name: Hash evidence
+        if: always()
+        run: python3 backend/qa/native_audit/evidence.py "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-container-${{ matrix.profile }}
+          path: ${{ env.OUT }}
+          if-no-files-found: error
+  android-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OUT: ${{ github.workspace }}/native-evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 backend/qa/native_audit/evidence.py "$OUT" verify
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.9'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Record toolchain and resolve locked Flutter dependencies
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter --version --machine > "$OUT/flutter-version.json"
+          java -version > "$OUT/java-version.txt" 2>&1
+          sdkmanager --list_installed > "$OUT/android-sdk.txt"
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock
+          flutter build apk --debug --no-pub --dart-define=PUSULA_API_BASE=http://10.0.2.2:8000
+          sha256sum build/app/outputs/flutter-apk/app-debug.apk > "$OUT/apk.sha256"
+      - name: Resolve actual debug Maven graph and buildscript classpaths
+        working-directory: mobile/android
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --version > "$OUT/gradle-version.txt"
+          export PUSULA_GRADLE_INVENTORY="$OUT/gradle-graph.json"
+          ./gradlew --no-daemon --no-configuration-cache -I "$GITHUB_WORKSPACE/backend/qa/native_audit/gradle_inventory.init.gradle" :app:pusulaNativeInventory
+          test -s "$PUSULA_GRADLE_INVENTORY"
+      - name: Query exact resolved Maven versions via OSV
+        run: |
+          python3 backend/qa/native_audit/maven_osv.py --self-test
+          python3 backend/qa/native_audit/maven_osv.py --graph "$OUT/gradle-graph.json" --out "$OUT"
+      - name: Hash evidence
+        if: always()
+        run: python3 backend/qa/native_audit/evidence.py "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-android
+          path: ${{ env.OUT }}
+          if-no-files-found: error
+  ios-native-inventory:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      OUT: ${{ github.workspace }}/native-evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 backend/qa/native_audit/evidence.py "$OUT" verify
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.9'
+      - name: Record SDK and build exact locked simulator application
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter --version --machine > "$OUT/flutter-version.json"
+          xcodebuild -version > "$OUT/xcode-version.txt"
+          xcodebuild -showsdks > "$OUT/xcode-sdks.txt"
+          sw_vers > "$OUT/macos-version.txt"
+          if command -v pod >/dev/null; then pod --version > "$OUT/cocoapods-version.txt"; else echo NOT_INSTALLED > "$OUT/cocoapods-version.txt"; fi
+          if [[ ! -d ios/Runner.xcodeproj ]]; then
+            tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+            flutter create --platforms=ios --org app.pusulayks --project-name pusula_yks_mobile --no-pub "$tmp/pusula_yks_mobile"
+            cp -R "$tmp/pusula_yks_mobile/ios" ./ios
+          fi
+          python3 ios_config/configure.py
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock
+          flutter build ios --simulator --debug --no-pub --dart-define=PUSULA_API_BASE=https://qa.example.test
+          git diff --exit-code -- pubspec.lock
+      - name: Record native locks and linked Mach-O libraries
+        run: python3 backend/qa/native_audit/ios_inventory.py mobile "$OUT"
+      - name: Hash evidence
+        if: always()
+        run: python3 backend/qa/native_audit/evidence.py "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-ios-inventory
+          path: ${{ env.OUT }}
+          if-no-files-found: error

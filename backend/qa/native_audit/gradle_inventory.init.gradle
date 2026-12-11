@@ -1,0 +1,33 @@
+import groovy.json.JsonOutput
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+
+// Read-only resolution of the real app variant. No repository overrides.
+gradle.projectsEvaluated {
+    def app = gradle.rootProject.findProject(':app')
+    if (app == null) return
+    app.tasks.register('pusulaNativeInventory') {
+        doLast {
+            def graphs = []
+            def capture = { project, config, scope ->
+                if (config == null || !config.canBeResolved) throw new GradleException("Not resolvable: ${scope}")
+                def result = config.incoming.resolutionResult
+                def unresolved = result.allDependencies.findAll { it instanceof UnresolvedDependencyResult }
+                if (!unresolved.empty) throw new GradleException("Unresolved dependencies: ${scope}: ${unresolved}")
+                def modules = result.allComponents.collect { it.id }.findAll { it instanceof ModuleComponentIdentifier }.collect {
+                    [group: it.group, artifact: it.module, version: it.version]
+                }.unique().sort { a,b -> (a.group+':'+a.artifact+':'+a.version) <=> (b.group+':'+b.artifact+':'+b.version) }
+                def projects = result.allComponents.collect { it.id }.findAll { !(it instanceof ModuleComponentIdentifier) }.collect { it.displayName }.unique().sort()
+                graphs << [scope: scope, modules: modules, nonMavenComponents: projects]
+            }
+            ['debugRuntimeClasspath','debugCompileClasspath'].each { name -> capture(app, app.configurations.findByName(name), ':app:'+name) }
+            gradle.rootProject.allprojects.each { p ->
+                def c = p.buildscript.configurations.findByName('classpath')
+                if (c != null && c.canBeResolved) capture(p,c,p.path+':buildscript:classpath')
+            }
+            def target = System.getenv('PUSULA_GRADLE_INVENTORY')
+            if (!target) throw new GradleException('PUSULA_GRADLE_INVENTORY required')
+            new File(target).text = JsonOutput.prettyPrint(JsonOutput.toJson([gradle:gradle.gradleVersion, graphs:graphs]))+'\n'
+        }
+    }
+}
