@@ -1,0 +1,14 @@
+{
+  "inputs": {
+    "requirements-push.txt": "1f3cabbc2a50ab4570ab169a652b2ca53a7f121c4b59518b88e20863319dbcfc",
+    "requirements-runtime-push.txt": "2601e9fe85d5dfbde0b315b2a4d2e6efdf342ee153380534002108d6dd734d0f",
+    "requirements.txt": "b27d3a179c2bad71571e52ff042675d93842d8cc4a5ac6fe162ba07b82594a92"
+  },
+  "lock_sha256": "9291e65f7b6d8f0a4cbb756f08097695ecbea184f837622d5b984911680a462a",
+  "package_count": 40,
+  "pip": "25.0.1",
+  "profile": "runtime-push",
+  "python": "3.12.16",
+  "schema": 1,
+  "target": "linux-cp312-x86_64"
+}

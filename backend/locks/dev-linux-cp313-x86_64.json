@@ -1,0 +1,13 @@
+{
+  "inputs": {
+    "requirements-dev.txt": "2f890a2313df16c073176db843cc23bc9cc5476b0af2a421394959aa8f48be37",
+    "requirements.txt": "b27d3a179c2bad71571e52ff042675d93842d8cc4a5ac6fe162ba07b82594a92"
+  },
+  "lock_sha256": "01487651fff024b8e1f128c61f146f4f59742d2fc09ed998c08824a9c8aa1192",
+  "package_count": 32,
+  "pip": "26.2.2",
+  "profile": "dev",
+  "python": "3.13.17",
+  "schema": 1,
+  "target": "linux-cp313-x86_64"
+}

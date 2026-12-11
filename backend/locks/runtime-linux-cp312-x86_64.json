@@ -1,0 +1,12 @@
+{
+  "inputs": {
+    "requirements.txt": "b27d3a179c2bad71571e52ff042675d93842d8cc4a5ac6fe162ba07b82594a92"
+  },
+  "lock_sha256": "5a993bc8266ffa06b4fa180aefab63a6d9342ad2cc6e89afccac9c5a2c52e751",
+  "package_count": 23,
+  "pip": "25.0.1",
+  "profile": "runtime",
+  "python": "3.12.16",
+  "schema": 1,
+  "target": "linux-cp312-x86_64"
+}
