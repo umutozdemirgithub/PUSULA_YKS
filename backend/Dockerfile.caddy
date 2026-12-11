@@ -1,5 +1,5 @@
-# S002-T09 Caddy HF02: targeted Alpine OS security updates. Go binary unchanged.
-FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+# S002-T09 Caddy HF02: targeted Alpine OS security updates. Go binary unchanged in this OS stage.
+FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS caddy-os
 RUN set -eu; \
     sha256sum /usr/bin/caddy > /tmp/caddy-original.sha256; \
     apk add --no-cache busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 ssl_client=1.37.0-r32 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 zlib=1.4-r0; \
@@ -12,3 +12,24 @@ RUN set -eu; \
     done; \
     sha256sum -c /tmp/caddy-original.sha256; \
     rm /tmp/caddy-original.sha256 /tmp/caddy-apk-installed.txt
+
+# S002-T09 Go HF01: verified toolchain, upstream Caddy version unchanged.
+FROM caddy-os AS caddy-builder
+COPY qa/native_audit/build_caddy_go.sh /tmp/build_caddy_go.sh
+RUN sh /tmp/build_caddy_go.sh
+
+FROM caddy-os AS caddy-runtime
+COPY --from=caddy-builder /out/caddy /usr/bin/caddy
+COPY --from=caddy-builder /out/evidence/ /usr/share/pusula/caddy-build/
+RUN set -eu; \
+    test "$(sha256sum /usr/bin/caddy | awk '{print $1}')" = "$(cat /usr/share/pusula/caddy-build/rebuilt-binary.sha256)"; \
+    case "$(cat /usr/share/pusula/caddy-build/original-capability.txt)" in \
+        '') ;; \
+        'cap_net_bind_service=ep') setcap cap_net_bind_service=+ep /usr/bin/caddy ;; \
+        *) echo 'Unexpected original Caddy capability' >&2; exit 1 ;; \
+    esac; \
+    getcap /usr/bin/caddy > /tmp/caddy-final-capability.txt; \
+    test "$(awk '{print $2}' /tmp/caddy-final-capability.txt)" = "$(cat /usr/share/pusula/caddy-build/original-capability.txt)"; \
+    rm /tmp/caddy-final-capability.txt; \
+    caddy version; \
+    test ! -e /opt/pusula-go/go/bin/go

@@ -12,7 +12,7 @@ PINS = {'busybox':'1.37.0-r32','busybox-binsh':'1.37.0-r32','ssl_client':'1.37.0
 
 def test_pinned_proxy_base_and_binary_integrity():
     source = (ROOT/'Dockerfile.caddy').read_text()
-    assert re.search(r'^FROM caddy:2\.11\.9-alpine@sha256:[a-f0-9]{64}$', source, re.M)
+    assert re.search(r'^FROM caddy:2\.11\.9-alpine@sha256:[a-f0-9]{64} AS caddy-os$', source, re.M)
     assert 'sha256sum /usr/bin/caddy > /tmp/caddy-original.sha256' in source
     assert 'sha256sum -c /tmp/caddy-original.sha256' in source
     assert 'apk add --no-cache ' in source
@@ -33,7 +33,7 @@ def test_exact_package_pin(name, version):
 def test_proxy_uses_same_build_as_native_scan():
     compose = (ROOT/'compose.tls.yaml').read_text()
     workflow = (ROOT.parent/'.github/workflows/native-security.yml').read_text()
-    assert 'image: pusula-caddy:2.11.9-alpine-hf01' in compose
+    assert 'image: pusula-caddy:2.11.9-alpine-go1.27.5-hf01' in compose
     assert 'dockerfile: Dockerfile.caddy' in compose and 'pull_policy: build' in compose
     assert 'docker compose -f backend/compose.tls.yaml build --pull proxy' in workflow
     assert 'services"]["proxy"]["image"]' in workflow
@@ -44,7 +44,7 @@ def test_proxy_uses_same_build_as_native_scan():
 @pytest.mark.parametrize('case', ['exact', 'missing', 'wrong', 'duplicate', 'query-failed', 'binary-changed', 'install-failed', 'empty'])
 def test_caddy_run_with_mock_apk(tmp_path, case):
     # Execute the actual Docker RUN shell, substituting only container-local paths.
-    source = (ROOT/'Dockerfile.caddy').read_text().split('RUN ', 1)[1]
+    source = (ROOT/'Dockerfile.caddy').read_text().split('RUN ', 1)[1].split('\nFROM ', 1)[0]
     binary = tmp_path/'caddy'
     binary.write_text('original binary')
     source = source.replace('/usr/bin/caddy', str(binary)).replace('/tmp/caddy-', str(tmp_path/'caddy-'))
