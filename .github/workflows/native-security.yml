@@ -9,6 +9,7 @@ on:
       - 'backend/qa/android_maven_candidate/inventory.init.gradle'
       - 'backend/qa/android_maven_candidate/rc23-graph.json'
       - 'backend/qa/android_maven_candidate/review.py'
+      - 'backend/qa/android_netty_candidate/**'
       - 'backend/qa/caddy_candidate_runtime/**'
       - 'backend/qa/compose_local_acceptance.sh'
       - 'backend/qa/runtime_inventory.py'
@@ -140,13 +141,15 @@ jobs:
           distribution: temurin
           java-version: '25'
       - name: Isolate default build Gradle home (no candidate init script)
-        run: echo "GRADLE_USER_HOME=$RUNNER_TEMP/pusula-rc25-default-gradle" >> "$GITHUB_ENV"
+        run: echo "GRADLE_USER_HOME=$RUNNER_TEMP/pusula-rc27-default-gradle" >> "$GITHUB_ENV"
       - name: Record toolchain and resolve locked Flutter dependencies
         working-directory: mobile
         shell: bash
         run: |
           set -euo pipefail
           test ! -e "$GRADLE_USER_HOME/init.d/pusula-jdom.init.gradle"
+          test ! -e "$GRADLE_USER_HOME/init.d/pusula-netty.init.gradle"
+          test "${PUSULA_NETTY_CANDIDATE:-0}" = 0
           test "${PUSULA_ANDROID_CANDIDATE:-0}" = 0
           flutter --version --machine > "$OUT/flutter-version.json"
           java -version > "$OUT/java-version.txt" 2>&1
@@ -163,15 +166,15 @@ jobs:
           set -euo pipefail
           ./gradlew --version > "$OUT/gradle-version.txt"
           export PUSULA_GRADLE_INVENTORY="$OUT/gradle-graph.json"
-          ./gradlew --no-daemon --no-configuration-cache -I "$GITHUB_WORKSPACE/backend/qa/android_maven_candidate/inventory.init.gradle" :app:pusulaMavenCandidateInventory
+          ./gradlew --no-daemon --no-configuration-cache -I "$GITHUB_WORKSPACE/backend/qa/android_netty_candidate/inventory.init.gradle" :app:pusulaNettyCandidateInventory
           test -s "$PUSULA_GRADLE_INVENTORY"
       - name: Query exact resolved Maven versions via OSV
         run: |
           python3 backend/qa/native_audit/maven_osv.py --self-test
           python3 backend/qa/native_audit/maven_osv.py --graph "$OUT/gradle-graph.json" --out "$OUT"
-      - name: Verify default JDOM graph, exact JAR digest and raw OSV evidence
+      - name: Verify default JDOM and Netty graph, exact JAR digests and raw OSV evidence
         working-directory: backend
-        run: python3 -m qa.native_audit.review_jdom_default "$OUT"
+        run: python3 -m qa.native_audit.review_netty_default "$OUT"
       - name: Hash evidence
         if: always()
         run: python3 backend/qa/native_audit/evidence.py "$OUT"

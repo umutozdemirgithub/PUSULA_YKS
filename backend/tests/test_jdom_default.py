@@ -70,6 +70,6 @@ def test_scoped_default_build_and_ci():
     assert 'requested.group == "org.jdom" && requested.name == "jdom2"' in build
     assert build.index('resolutionStrategy.eachDependency') < build.index('project.evaluationDependsOn(":app")')
     assert 'useVersion("2.0.6.1")' in build and 'PUSULA_ANDROID_CANDIDATE' not in build
-    assert 'pusula-rc25-default-gradle' in android and 'test ! -e "$GRADLE_USER_HOME/init.d/pusula-jdom.init.gradle"' in android
+    assert 'pusula-rc27-default-gradle' in android and 'test ! -e "$GRADLE_USER_HOME/init.d/pusula-jdom.init.gradle"' in android
     assert 'flutter build apk --debug --no-pub' in android and 'flutter pub get --enforce-lockfile' in android
-    assert 'pusulaMavenCandidateInventory' in android and 'qa.native_audit.review_jdom_default' in android
+    assert 'pusulaNettyCandidateInventory' in android and 'qa.native_audit.review_netty_default' in android
