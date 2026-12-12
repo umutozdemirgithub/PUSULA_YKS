@@ -1,0 +1,77 @@
+name: Pusula S002-T09 Android Maven Bouncy Castle candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: ['phase/S002-T08-locks']
+    paths:
+      - '.github/workflows/android-bc-candidate.yml'
+      - 'backend/qa/android_bc_candidate/**'
+permissions:
+  contents: read
+jobs:
+  android-bc-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      OUT: ${{ github.workspace }}/android-bc-candidate-evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 backend/qa/native_audit/evidence.py "$OUT" verify
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.9'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Build baseline and isolated candidate; capture actual Maven graphs and artifact hashes
+        shell: bash
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          export GRADLE_USER_HOME="$RUNNER_TEMP/pusula-rc28-gradle"
+          export GRADLE_OPTS='-Dorg.gradle.daemon=false -Dorg.gradle.configuration-cache=false'
+          export PUSULA_ANDROID_ROOT="$PWD/android"
+          qa="$GITHUB_WORKSPACE/backend/qa/android_bc_candidate"
+          mkdir -p "$GRADLE_USER_HOME/init.d" "$OUT/baseline" "$OUT/candidate"
+          flutter --version --machine > "$OUT/flutter-version.json"
+          java -version > "$OUT/java-version.txt" 2>&1
+          trap 'rm -f "$GRADLE_USER_HOME/init.d/pusula-bc.init.gradle"' EXIT
+          export PUSULA_BC_CANDIDATE=0
+          for profile in baseline candidate; do
+            if [[ "$profile" == candidate ]]; then
+              flutter clean
+              cp "$qa/bc-candidate.init.gradle" "$GRADLE_USER_HOME/init.d/pusula-bc.init.gradle"
+              export PUSULA_BC_CANDIDATE=1
+            fi
+            flutter pub get --enforce-lockfile
+            git diff --exit-code -- pubspec.lock
+            flutter build apk --debug --no-pub --dart-define=PUSULA_API_BASE=http://10.0.2.2:8000 2>&1 | tee "$OUT/$profile/build.log"
+            test -s build/app/outputs/flutter-apk/app-debug.apk
+            sha256sum build/app/outputs/flutter-apk/app-debug.apk > "$OUT/$profile/apk.sha256"
+            export PUSULA_GRADLE_INVENTORY="$OUT/$profile/gradle-graph.json"
+            (cd android && ./gradlew --no-daemon --no-configuration-cache -I "$qa/inventory.init.gradle" :app:pusulaBcCandidateInventory)
+            test -s "$PUSULA_GRADLE_INVENTORY"
+            git diff --exit-code
+          done
+      - name: Scan both exact resolved graphs via OSV
+        run: |
+          set -euo pipefail
+          for profile in baseline candidate; do
+            python3 backend/qa/native_audit/maven_osv.py --graph "$OUT/$profile/gradle-graph.json" --out "$OUT/$profile"
+          done
+      - name: Reject unapproved graph changes, incomplete evidence or residual Bouncy Castle findings
+        working-directory: backend
+        run: python3 -m qa.android_bc_candidate.review "$OUT"
+      - name: Hash evidence
+        if: always()
+        run: python3 backend/qa/native_audit/evidence.py "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-maven-bc-candidate
+          path: ${{ env.OUT }}
+          if-no-files-found: error

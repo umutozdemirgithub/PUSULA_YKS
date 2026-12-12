@@ -1,0 +1,18 @@
+// Isolated RC28 CI candidate only; never modify the default Android build here.
+if (System.getenv('PUSULA_BC_CANDIDATE') == '1') {
+    def root = new File(System.getenv('PUSULA_ANDROID_ROOT') ?: '').canonicalFile
+    def scopes = [':flutter_plugin_android_lifecycle', ':image_picker_android', ':sqflite_android'] as Set
+    def modules = ['bcpkix-jdk18on','bcprov-jdk18on','bcutil-jdk18on'] as Set
+    gradle.beforeProject { p ->
+        if (p.rootProject.projectDir.canonicalFile == root && scopes.contains(p.path)) {
+            p.buildscript.configurations.matching { it.name == 'classpath' }.configureEach {
+                resolutionStrategy.eachDependency { details ->
+                    if (details.requested.group == 'org.bouncycastle' && modules.contains(details.requested.name)) {
+                        details.useVersion('1.87')
+                        details.because('Pusula isolated RC28 Bouncy Castle security candidate')
+                    }
+                }
+            }
+        }
+    }
+}
