@@ -1,0 +1,5 @@
+# RC26 isolated Netty candidate
+
+RC25 accepted reference: 511a345ff0f04ecbf7dafd55c8d3523a59bfb91b, native artifact 16616838434, attempt 2. The observed graph contains 256 distinct Maven coordinates, 50 advisory matches, including 38 Netty matches. All eleven observed Netty modules are on 4.1.110.Final in three plugin buildscript classpaths only.
+
+Candidate 4.1.142.Final (https://netty.io/news/2026/12/07/4-1-142-Final.html) stays in the 4.1 family. Only an isolated CI Gradle home applies the candidate rule; the normal Android build and JDOM default upgrade remain unchanged. Build both APKs, inventory exact scopes and JAR hashes, replay raw OSV results, require baseline equality and precisely the allowed Netty version substitutions; reject new or residual Netty matches, preserve JDOM hash. Any graph drift or incompatibility is an OPEN finding, not an exception. No production promotion. Included-build and release graphs remain outside this audit. Netty 4.1 EOL announced for 2027-07-01; plan a separate supported-line migration.
