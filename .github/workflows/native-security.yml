@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/native-security.yml'
       - 'backend/qa/native_audit/**'
+      - 'backend/qa/caddy_candidate_runtime/**'
+      - 'backend/qa/compose_local_acceptance.sh'
       - 'backend/qa/runtime_inventory.py'
       - 'backend/tests/test_runtime_inventory.py'
       - 'backend/Dockerfile'
@@ -61,19 +63,19 @@ jobs:
             export DOCKER_DEFAULT_PLATFORM=linux/amd64
             docker compose -f backend/compose.tls.yaml config --format json > "$OUT/compose-config.json"
             image=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["services"]["proxy"]["image"])' "$OUT/compose-config.json")
-            test -n "$image"
-            docker compose -f backend/compose.tls.yaml build --pull proxy
-            docker run --rm --platform linux/amd64 --entrypoint apk "$image" list --manifest > "$OUT/caddy-apk-inventory.txt"
-            docker run --rm --platform linux/amd64 --entrypoint sha256sum "$image" /usr/bin/caddy > "$OUT/caddy-binary.sha256"
-            for name in go-version.txt go-archive.sha256 original-buildinfo.txt rebuilt-buildinfo.txt original-dependencies.txt rebuilt-dependencies.txt original-modules.txt rebuilt-modules.txt rebuilt-version.txt original-capability.txt original-binary.sha256 rebuilt-binary.sha256 wrapper-go-mod.txt wrapper-go-sum.txt wrapper-module-graph.txt upgrade-policy.txt upgrade-verification.txt; do
-              docker run --rm --platform linux/amd64 --entrypoint cat "$image" "/usr/share/pusula/caddy-build/$name" > "$OUT/caddy-$name"
+            test "$image" = pusula-caddy:2.11.9-alpine-go1.27.5-jose-locked-rc23
+            PUSULA_QA_JOSE_CANDIDATE=0 bash backend/qa/compose_local_acceptance.sh 2>&1 | tee "$OUT/compose-acceptance.log"
+            docker image inspect "$image" > "$OUT/image-inspect.json"
+            for name in buildinfo.txt modules.txt binary.sha256 original-capability.txt; do
+              docker run --rm --platform linux/amd64 --entrypoint cat "$image" "/usr/share/pusula/caddy-candidate/$name" > "$OUT/$name"
             done
-            test "$(awk '{print $1}' "$OUT/caddy-binary.sha256")" = "$(cat "$OUT/caddy-rebuilt-binary.sha256")"
-            cmp backend/qa/native_audit/caddy_go_upgrade.tsv "$OUT/caddy-upgrade-policy.txt"
-            awk -f backend/qa/native_audit/verify_caddy_go_upgrade.awk "$OUT/caddy-upgrade-policy.txt" "$OUT/caddy-original-dependencies.txt" "$OUT/caddy-rebuilt-dependencies.txt" "$OUT/caddy-wrapper-go-sum.txt" > "$OUT/caddy-host-upgrade-verification.txt"
-            cmp "$OUT/caddy-upgrade-verification.txt" "$OUT/caddy-host-upgrade-verification.txt"
-            docker run --rm --platform linux/amd64 --entrypoint getcap "$image" /usr/bin/caddy > "$OUT/caddy-final-capability.txt"
-            test "$(awk '{print $2}' "$OUT/caddy-final-capability.txt")" = "$(cat "$OUT/caddy-original-capability.txt")"
+            cmp "$OUT/buildinfo.txt" backend/qa/caddy_candidate_runtime/locks/buildinfo.txt
+            cmp "$OUT/modules.txt" backend/qa/caddy_candidate_runtime/locks/modules.txt
+            test "$(cat "$OUT/binary.sha256")" = "$(awk '{print $1}' backend/qa/caddy_candidate_runtime/locks/binary.sha256)"
+            docker run --rm --platform linux/amd64 --entrypoint sha256sum "$image" /usr/bin/caddy > "$OUT/running-binary.sha256"
+            docker run --rm --platform linux/amd64 --entrypoint apk "$image" list --manifest > "$OUT/apk-inventory.txt"
+            docker run --rm --platform linux/amd64 --entrypoint getcap "$image" /usr/bin/caddy > "$OUT/final-capability.txt"
+            test "$(docker image inspect "$image" --format '{{.Id}}')" = "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[0]["Id"])' "$OUT/image-inspect.json")"
           else
             image="pusula-native-audit:${PROFILE}"
             push=0
@@ -81,7 +83,7 @@ jobs:
             docker build --platform linux/amd64 --pull --build-arg "PUSULA_ENABLE_PUSH=$push" -t "$image" backend
           fi
           echo "AUDIT_IMAGE=$image" >> "$GITHUB_ENV"
-          docker image inspect "$image" > "$OUT/image-inspect.json"
+          if [[ "$PROFILE" != caddy ]]; then docker image inspect "$image" > "$OUT/image-inspect.json"; fi
           docker run --rm --platform linux/amd64 --entrypoint cat "$image" /etc/os-release > "$OUT/os-release.txt"
           docker version > "$OUT/docker-version.txt"
           if [[ "$PROFILE" != caddy ]]; then
@@ -104,6 +106,9 @@ jobs:
           hits=[v for x in r['Results'] for v in x.get('Vulnerabilities',[]) or []]
           (p/'scan-summary.json').write_text(json.dumps({'status':'FINDINGS_REVIEW_REQUIRED' if hits else 'NO_MATCHES_IN_SCANNER_SCOPE','findings':len(hits),'by_severity':{s:sum(v.get('Severity')==s for v in hits) for s in ['UNKNOWN','LOW','MEDIUM','HIGH','CRITICAL']},'production_acceptance':False},indent=2)+'\n')
           PY
+      - name: Verify default Caddy runtime evidence (fail closed on findings)
+        if: matrix.profile == 'caddy'
+        run: python3 backend/qa/caddy_candidate_runtime/review_production.py "$OUT"
       - name: Hash evidence
         if: always()
         run: python3 backend/qa/native_audit/evidence.py "$OUT"

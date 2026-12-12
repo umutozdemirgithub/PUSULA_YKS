@@ -60,6 +60,13 @@ if [ "$candidate_mode" = 1 ]; then
   test "$(docker inspect "$proxy" --format '{{.Image}}')" = "$candidate_id"
   test "$(docker exec "$proxy" sha256sum /usr/bin/caddy | awk '{print $1}')" = "$candidate_sha"
   printf 'PASS candidate running image: %s; binary: %s\n' "$candidate_id" "$candidate_sha"
+else
+  production_image=pusula-caddy:2.11.9-alpine-go1.27.5-jose-locked-rc23
+  production_id=$(docker image inspect "$production_image" --format '{{.Id}}')
+  test -n "$production_id"
+  test "$(docker inspect "$proxy" --format '{{.Image}}')" = "$production_id"
+  test "$(docker exec "$proxy" sha256sum /usr/bin/caddy | awk '{print $1}')" = "$candidate_sha"
+  printf 'PASS production running image: %s; binary: %s\n' "$production_id" "$candidate_sha"
 fi
 for attempt in {1..20}; do
   if docker cp "$proxy:/data/caddy/pki/authorities/local/root.crt" "$scratch/root.crt" 2>/dev/null; then break; fi

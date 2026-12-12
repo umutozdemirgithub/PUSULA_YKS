@@ -33,9 +33,10 @@ def test_exact_package_pin(name, version):
 def test_proxy_uses_same_build_as_native_scan():
     compose = (ROOT/'compose.tls.yaml').read_text()
     workflow = (ROOT.parent/'.github/workflows/native-security.yml').read_text()
-    assert 'image: pusula-caddy:2.11.9-alpine-go1.27.5-hf05' in compose
+    assert 'image: pusula-caddy:2.11.9-alpine-go1.27.5-jose-locked-rc23' in compose
     assert 'dockerfile: Dockerfile.caddy' in compose and 'pull_policy: build' in compose
-    assert 'docker compose -f backend/compose.tls.yaml build --pull proxy' in workflow
+    assert 'PUSULA_QA_JOSE_CANDIDATE=0 bash backend/qa/compose_local_acceptance.sh' in workflow
+    assert 'up -d --build --wait' in (ROOT/'qa/compose_local_acceptance.sh').read_text()
     assert 'services"]["proxy"]["image"]' in workflow
     assert "'backend/Dockerfile.caddy'" in workflow
 

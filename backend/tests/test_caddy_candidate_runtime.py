@@ -56,7 +56,7 @@ def test_locked_candidate_source_contract():
     assert 'FROM caddy-builder AS caddy-jose-builder' in fragment and 'FROM caddy-os AS caddy-jose-runtime' in fragment
     assert 'COPY --from=caddy-jose-builder /out/jose-caddy /usr/bin/caddy' in fragment
     assert '--target caddy-jose-runtime' in w and 'PUSULA_QA_JOSE_CANDIDATE=1' in w
-    compose=(ROOT/'compose.tls.yaml').read_text();assert 'rc21-locked-runtime' not in compose and 'hf05' in compose
+    compose=(ROOT/'compose.tls.yaml').read_text();assert 'rc21-locked-runtime' not in compose and 'target: caddy-jose-runtime' in compose and 'platform: linux/amd64' in compose
     test=(ROOT/'qa/compose_local_acceptance.sh').read_text();assert 'build: !reset null' in test and 'pull_policy: never' in test and 'docker inspect "$proxy"' in test and 'docker exec "$proxy" sha256sum' in test
     assert (LOCKS/'binary.sha256').read_text().split()[0]==EXPECTED
     assert 'v0.30.3-0.20261105213751-6d5a251fbe01' in (LOCKS/'go.mod').read_text()

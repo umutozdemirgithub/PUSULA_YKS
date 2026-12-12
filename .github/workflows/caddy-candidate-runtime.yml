@@ -25,8 +25,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          { cat backend/Dockerfile.caddy; printf '\n'; cat backend/qa/caddy_candidate_runtime/Dockerfile.fragment; } > "$RUNNER_TEMP/Dockerfile.caddy.candidate"
-          docker build --platform linux/amd64 --pull --target caddy-jose-runtime -f "$RUNNER_TEMP/Dockerfile.caddy.candidate" -t "$IMAGE" backend
+          docker build --platform linux/amd64 --pull --target caddy-jose-runtime -f backend/Dockerfile.caddy -t "$IMAGE" backend
           docker image inspect "$IMAGE" > "$OUT/image-inspect.json"
           for name in buildinfo.txt modules.txt binary.sha256 original-capability.txt; do
             docker run --rm --platform linux/amd64 --entrypoint cat "$IMAGE" "/usr/share/pusula/caddy-candidate/$name" > "$OUT/$name"

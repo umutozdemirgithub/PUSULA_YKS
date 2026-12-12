@@ -21,7 +21,7 @@ def test_toolchain_hashes():
     assert 'Unsupported Caddy build architecture' in SCRIPT
 
 def test_runtime_stage_boundary():
-    final = DOCKER.split('FROM caddy-os AS caddy-runtime', 1)[1]
+    final = DOCKER.split('FROM caddy-os AS caddy-runtime', 1)[1].split('\nFROM ',1)[0]
     assert 'COPY --from=caddy-builder /out/caddy /usr/bin/caddy' in final
     assert 'COPY --from=caddy-builder /out/evidence/' in final
     assert 'test ! -e /opt/pusula-go/go/bin/go' in final
@@ -31,10 +31,10 @@ def test_runtime_stage_boundary():
     assert 'Unexpected original Caddy capability' in final
 
 def test_actual_proxy_evidence():
-    assert '/usr/share/pusula/caddy-build/$name' in WORKFLOW
-    assert 'caddy-rebuilt-binary.sha256' in WORKFLOW
-    assert 'awk -f backend/qa/native_audit/verify_caddy_go_upgrade.awk' in WORKFLOW
-    assert 'cmp "$OUT/caddy-upgrade-verification.txt" "$OUT/caddy-host-upgrade-verification.txt"' in WORKFLOW
+    assert '/usr/share/pusula/caddy-candidate/$name' in WORKFLOW
+    assert 'backend/qa/caddy_candidate_runtime/locks/buildinfo.txt' in WORKFLOW
+    assert 'backend/qa/caddy_candidate_runtime/review_production.py' in WORKFLOW
+    assert 'PUSULA_QA_JOSE_CANDIDATE=0' in WORKFLOW
 
 
 def test_authenticated_wrapper_contract():
@@ -46,7 +46,7 @@ def test_authenticated_wrapper_contract():
     assert 'go build -mod=readonly -tags=nobadger,nomysql,nopgx -trimpath' in SCRIPT
     assert 'go install -trimpath' not in SCRIPT
     assert 'Caddy build failed at stage:' in SCRIPT
-    assert 'wrapper-go-mod.txt wrapper-go-sum.txt' in WORKFLOW
+    assert 'wrapper-go-mod.txt' in SCRIPT and 'wrapper-go-sum.txt' in SCRIPT
 
 
 @pytest.mark.skipif(os.name == 'nt' or not shutil.which('sh') or not shutil.which('awk'), reason='POSIX build acceptance simulation')
@@ -116,7 +116,7 @@ def test_final_capability_contract(tmp_path, cap, case):
     commands={'setcap': '#!/bin/sh\n[ "$CASE" != setcap-failed ] || exit 11\n[ "$CASE" = not-restored ] || printf "%s" "$1" > "$STATE"\n', 'getcap':'#!/bin/sh\nif [ -s "$STATE" ]; then printf "%s %s\\n" "$1" "$(cat "$STATE")"; fi\n', 'caddy':'#!/bin/sh\necho v2.11.9\n'}
     for name,content in commands.items():
         p=tmp_path/name if name!='caddy' else tmp_path/'bin'/'caddy'; p.parent.mkdir(exist_ok=True); p.write_text(content); p.chmod(0o755)
-    code=DOCKER.split('FROM caddy-os AS caddy-runtime',1)[1].split('RUN ',1)[1]
+    code=DOCKER.split('FROM caddy-os AS caddy-runtime',1)[1].split('\nFROM ',1)[0].split('RUN ',1)[1]
     code=code.replace('/usr/bin/caddy',str(binary)).replace('/usr/share/pusula/caddy-build/',str(evidence)+'/').replace('/tmp/caddy-final-capability.txt',str(tmp_path/'final-cap')).replace('/opt/pusula-go/go/bin/go',str(tmp_path/'absent-go'))
     env=dict(os.environ, PATH=str(tmp_path/'bin')+os.pathsep+str(tmp_path)+os.pathsep+os.environ['PATH'],CASE=case,STATE=str(state))
     r=subprocess.run(['sh','-c',code],env=env,capture_output=True,text=True)

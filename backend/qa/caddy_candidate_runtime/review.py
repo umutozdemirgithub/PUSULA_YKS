@@ -10,13 +10,14 @@ PINS = {'busybox':'1.37.0-r32','busybox-binsh':'1.37.0-r32','ssl_client':'1.37.0
 def need(ok, why):
     if not ok: raise ValueError(why)
 
-def review(out):
+def review(out, *, mode="candidate"):
+    need(mode in ("candidate", "production"), "Invalid evidence mode")
     get=lambda n:(out/n).read_text(encoding='utf-8')
     need(get('binary.sha256').strip()==EXPECTED and get('running-binary.sha256').split()[0]==EXPECTED,'Wrong candidate binary')
     image=json.loads(get('image-inspect.json'))[0]['Id']
     need(bool(re.fullmatch(r'sha256:[0-9a-f]{64}',image)), 'Invalid image identity')
     log=get('compose-acceptance.log')
-    need(f'PASS candidate running image: {image}; binary: {EXPECTED}' in log and 'PASS local Caddy TLS' in log and 'PASS non-root backup service' in log,'Candidate Compose acceptance absent')
+    need(f'PASS {mode} running image: {image}; binary: {EXPECTED}' in log and 'PASS local Caddy TLS' in log and 'PASS non-root backup service' in log,'Candidate Compose acceptance absent')
     rows=[line.split() for line in get('apk-inventory.txt').splitlines()]
     for name,ver in PINS.items(): need([r for r in rows if r and r[0]==name]==[[name,ver]],'Alpine pin mismatch: '+name)
     cap=get('original-capability.txt').strip()
