@@ -1,0 +1,5 @@
+# S002-T09 RC25 — JDOM default integration
+
+RC24 commit `903ec19fa8040d5c7d246693064c7acced1d1ddd`, candidate run 48972643782 artifact 16616695371: exact JDOM2 2.0.6 → 2.0.6.1 in three plugin buildscript classpaths; 51 → 50 OSV matches, no new matches; recorded APK hashes equal. The ordinary root Android Gradle build now configures only these three subprojects' buildscript classpaths before child evaluation. No application runtime/compile resolution rule, pub lock, Caddy or Python changes. No isolated candidate init script is required for ordinary builds.
+
+Native Android CI builds in a fresh Gradle user home, uses the read-only RC24 inventory script, replays raw OSV results, rejects unapproved graph changes, requires the exact RC24 candidate JAR SHA-256, and rejects residual JDOM or new advisory identities. Other advisory removals are reported rather than treated as security clearance. RC24 historical candidate workflow is preserved for runs against its original ref (not a baseline test for RC25). Release/included-build closure and all other findings remain open. No production acceptance.

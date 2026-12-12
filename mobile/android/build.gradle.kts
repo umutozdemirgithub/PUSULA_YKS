@@ -1,3 +1,23 @@
+// RC25: reviewed JDOM2 security update for the three observed plugin buildscript scopes.
+// Configure before evaluationDependsOn and before child build scripts resolve classpath.
+val pusulaJdomBuildscriptProjects = setOf(
+    ":flutter_plugin_android_lifecycle",
+    ":image_picker_android",
+    ":sqflite_android",
+)
+subprojects {
+    if (path in pusulaJdomBuildscriptProjects) {
+        buildscript.configurations.matching { it.name == "classpath" }.configureEach {
+            resolutionStrategy.eachDependency {
+                if (requested.group == "org.jdom" && requested.name == "jdom2") {
+                    useVersion("2.0.6.1")
+                    because("Pusula RC24 verified GHSA-2363-cqg2-863c security update")
+                }
+            }
+        }
+    }
+}
+
 allprojects {
     repositories {
         google()
