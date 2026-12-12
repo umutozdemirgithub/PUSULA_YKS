@@ -1,0 +1,50 @@
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+
+// Exact existing RC23 scopes, with dependency edges and resolved JDOM artifact digests.
+gradle.projectsEvaluated {
+    def app = gradle.rootProject.findProject(':app')
+    if (app == null) return
+    app.tasks.register('pusulaMavenCandidateInventory') {
+        doLast {
+            def graphs = []
+            def capture = { config, scope ->
+                if (config == null || !config.canBeResolved) throw new GradleException("Not resolvable: ${scope}")
+                def result = config.incoming.resolutionResult
+                def deps = result.allDependencies
+                if (deps.any { it instanceof UnresolvedDependencyResult }) throw new GradleException("Unresolved dependencies: ${scope}")
+                def modules = result.allComponents.collect { it.id }.findAll { it instanceof ModuleComponentIdentifier }.collect {
+                    [group: it.group, artifact: it.module, version: it.version]
+                }.unique().sort { a,b -> (a.group+':'+a.artifact+':'+a.version) <=> (b.group+':'+b.artifact+':'+b.version) }
+                def projects = result.allComponents.collect { it.id }.findAll { !(it instanceof ModuleComponentIdentifier) }.collect { it.displayName }.unique().sort()
+                def edges = deps.findAll { it instanceof ResolvedDependencyResult }.collect {
+                    [from: it.from.id.displayName, to: it.selected.id.displayName, requested: it.requested.displayName, constraint: it.isConstraint()]
+                }.unique().sort { a,b -> (a.from+'|'+a.to+'|'+a.requested+'|'+a.constraint) <=> (b.from+'|'+b.to+'|'+b.requested+'|'+b.constraint) }
+                def jars = []
+                if (modules.any { it.group == 'org.jdom' && it.artifact == 'jdom2' }) {
+                    def view = config.incoming.artifactView { componentFilter { id -> id instanceof ModuleComponentIdentifier && id.group == 'org.jdom' && id.module == 'jdom2' } }
+                    jars = view.artifacts.artifacts.collect { a ->
+                        def id = a.id.componentIdentifier
+                        def f = a.file
+                        if (!f.isFile() || !f.name.endsWith('.jar')) throw new GradleException("Missing JDOM jar: ${scope}")
+                        def digest = MessageDigest.getInstance('SHA-256')
+                        f.withInputStream { stream -> byte[] buf = new byte[65536]; int count; while ((count=stream.read(buf)) != -1) digest.update(buf,0,count) }
+                        [version: id.version, filename: f.name, sha256: digest.digest().encodeHex().toString()]
+                    }.unique()
+                }
+                graphs << [scope:scope, modules:modules, nonMavenComponents:projects, root:result.rootComponent.get().id.displayName, edges:edges, jdom_artifacts:jars]
+            }
+            ['debugRuntimeClasspath','debugCompileClasspath'].each { name -> capture(app.configurations.findByName(name), ':app:'+name) }
+            gradle.rootProject.allprojects.each { p ->
+                def c = p.buildscript.configurations.findByName('classpath')
+                if (c != null && c.canBeResolved) capture(c,p.path+':buildscript:classpath')
+            }
+            def target = System.getenv('PUSULA_GRADLE_INVENTORY')
+            if (!target) throw new GradleException('PUSULA_GRADLE_INVENTORY required')
+            new File(target).text = JsonOutput.prettyPrint(JsonOutput.toJson([gradle:gradle.gradleVersion, graphs:graphs]))+'\n'
+        }
+    }
+}

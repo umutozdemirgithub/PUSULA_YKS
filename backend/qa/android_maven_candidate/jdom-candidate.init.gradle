@@ -1,0 +1,17 @@
+// Isolated CI candidate only. Do not install this init script into a developer's Gradle home.
+if (System.getenv('PUSULA_ANDROID_CANDIDATE') == '1') {
+    def root = new File(System.getenv('PUSULA_ANDROID_ROOT') ?: '').canonicalFile
+    def scopes = [':flutter_plugin_android_lifecycle', ':image_picker_android', ':sqflite_android'] as Set
+    gradle.beforeProject { p ->
+        if (p.rootProject.projectDir.canonicalFile == root && scopes.contains(p.path)) {
+            p.buildscript.configurations.matching { it.name == 'classpath' }.configureEach {
+                resolutionStrategy.eachDependency { details ->
+                    if (details.requested.group == 'org.jdom' && details.requested.name == 'jdom2') {
+                        details.useVersion('2.0.6.1')
+                        details.because('Pusula isolated RC24 JDOM security candidate GHSA-2363-cqg2-863c')
+                    }
+                }
+            }
+        }
+    }
+}
